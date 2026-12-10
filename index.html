@@ -394,6 +394,7 @@
         <div class="home-date" id="homeDate"></div>
       </div>
       <div class="upd-card" id="homeUpd"></div>
+      <div class="sync-bar" id="syncBar"></div>
       <div class="home-list">
         <button class="home-item" onclick="goScreen('presupuesto')"><span class="hi-ic">📝</span><div><div class="hi-t">Presupuesto y Control</div><div class="hi-s">Mi plan por mes y cómo voy</div></div><span class="hi-go">›</span></button>
         <button class="home-item" onclick="goScreen('diaadia')"><span class="hi-ic">💳</span><div><div class="hi-t">Día a Día</div><div class="hi-s">Anotar y revisar mis gastos</div></div><span class="hi-go">›</span></button>
@@ -419,7 +420,9 @@
       <div class="tr-list" id="invLista"></div>
       <div id="invCerrados"></div>
       <div class="card" id="metasCard" style="margin-top:16px"></div>
-      <div class="sync-bar" id="syncBar"></div>
+      <div class="sync-bar" id="invAcciones"><div style="display:flex;gap:12px;flex-wrap:wrap">
+        <button class="link-btn" onclick="openQuick()">Snapshot rápido</button>
+        <button class="link-btn" onclick="buildPortfolioModalFields();openModal('portfolioModal')">Detalle</button></div></div>
       <details class="tr-details" style="margin-top:4px"><summary>Movimientos detectados en el correo</summary><div class="card" id="movList" style="margin-top:8px"></div></details>
     </div>
   </div>
@@ -802,8 +805,8 @@ function renderHome() {
   const notes = [];
   const mo = S.month.slice(5);
   if (mo === '01' || mo === '02') notes.push('Ingresos cambian por ajuste inflacionario');
-  if (!S.cfg.feedUrl) notes.push('Conector de Gmail sin configurar (Inversiones → Conector)');
   document.getElementById('homeFoot').textContent = notes.join(' · ');
+  renderSyncBar();
 }
 
 // ─── INVERSIONES ──────────────────────────────────────────────────────────
@@ -1902,7 +1905,7 @@ function renderInversiones() {
   $id('invCerrados').innerHTML = cer.length ? `<details class="tr-details"><summary>Cerrados (${cer.length}) · solo referencia</summary>${cer.map(i => {
       const u = ultimoHist(i);
       return `<button class="tr-row" type="button" onclick="abrirInstrumento('${esc(i.id)}')"><span class="tr-ico" style="opacity:.6">${i.ico || '📈'}</span><span class="tr-name">${esc(i.nombre)}<small>${esc(i.plataforma)}</small></span><span class="tr-val" style="color:var(--muted)">${u ? fmt(u.valor) : '—'}<small>último · ${u ? fechaCorta(u.fecha) : ''}</small></span></button>`; }).join('')}</details>` : '';
-  renderSyncBar(); renderMetas(); renderTraslado();
+  renderMetas(); renderTraslado();
   const mv = $id('movList');
   mv.innerHTML = S.movimientos.length ? S.movimientos.slice(0, 15).map(m => `
     <div class="mov-row"><div><div class="mov-t">${esc(movLabel(m.tipo))}${m.auto ? ' <span class="auto-tag">auto</span>' : ''}</div><div class="mov-d">${esc(m.fecha || '')} · ${esc(m.detalle || '')}</div></div>
@@ -1927,8 +1930,6 @@ function renderSyncBar() {
   $id('syncBar').innerHTML = `<div>${feed}</div>${resp}${aviso}
     <div style="display:flex;gap:12px;margin-top:6px;flex-wrap:wrap">
       <button class="link-btn" onclick="syncAll(true)">Sincronizar</button>
-      <button class="link-btn" onclick="openQuick()">Snapshot rápido</button>
-      <button class="link-btn" onclick="buildPortfolioModalFields();openModal('portfolioModal')">Detalle</button>
       <button class="link-btn" style="color:var(--purple)" onclick="exportarEstado()">Copiar estado</button>
       <button class="link-btn" onclick="openConfig()">Conector</button></div>`;
 }

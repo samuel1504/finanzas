@@ -230,7 +230,7 @@ with sync_playwright() as p:
     # ── 5) Snapshot rápido (inversiones)
     pg6, errs6 = newpage('2026-12-09T10:00:00-05:00')
     pg6.goto(URL)
-    pg6.evaluate("goScreen('inversiones')"); pg6.evaluate("openQuick()")
+    pg6.evaluate("goScreen('inversiones')"); pg6.click("#invAcciones button:has-text('Snapshot rápido')")
     pg6.fill('#qTrii', '3050000'); pg6.fill('#qBc', '520000'); pg6.fill('#qFe', '950000')
     pg6.evaluate("saveQuick()")
     s6 = pg6.evaluate("S")
@@ -308,8 +308,15 @@ with sync_playwright() as p:
     anotar(pE, 'E1'); pE.evaluate("pushNow()")
     d = srv('/__dump')
     check('E1' in descs(d['state']['state']) and pE.evaluate("S.cfg.baseRev") == d['state']['rev'] and not pE.evaluate("S.cfg.dirty"), 'POST ilegible: la subida se confirma por GET', (pE.evaluate("S.cfg"), d['state']['rev']))
-    pE.evaluate("goScreen('inversiones')")
+    pE.evaluate("goScreen('home')")
     check('Conector OK' in pE.inner_text('#syncBar'), 'barra: Conector OK cuando la versión remota coincide', pE.inner_text('#syncBar'))
+    # La barra del conector vive en Inicio y no se repite en Inversiones
+    check(pE.is_visible('#screen-home #syncBar') and pE.evaluate("document.querySelectorAll('#syncBar').length") == 1, 'inicio: muestra la barra del conector (una sola en toda la app)')
+    pE.evaluate("goScreen('inversiones')")
+    inv = pE.text_content('#screen-inversiones')   # sin el estilo en mayúsculas de los botones
+    check('Conector OK' not in inv and 'versión' not in inv and 'Último respaldo' not in inv and 'Sincronizar' not in inv, 'inversiones: la barra del conector ya no aparece', inv[-300:])
+    check('Snapshot rápido' in inv and 'Detalle' in inv, 'inversiones: conserva Snapshot rápido y Detalle')
+    pE.evaluate("goScreen('home')")
     pE.evaluate("S.cfg.remoteRev = S.cfg.baseRev + 1; renderSyncBar()")
     check('Conector OK' not in pE.inner_text('#syncBar'), 'barra: no dice OK si la versión remota no coincide', pE.inner_text('#syncBar'))
     # 6f) La subida falla: la barra lo dice y el cambio sigue pendiente
@@ -348,7 +355,7 @@ with sync_playwright() as p:
     d7 = srv('/__dump')
     check(p7.evaluate("S.movimientos.filter(m => m.id.startsWith('mx')).length") == 150 and len([m for m in d7['state']['state']['movimientos'] if m['id'].startswith('mx')]) == 150, 'movimientos sin tope: 150 en el equipo y en el Drive')
     # Respaldos visibles en la barra
-    p7.evaluate("goScreen('inversiones')")
+    p7.evaluate("goScreen('home')")
     bar7 = p7.inner_text('#syncBar')
     hoy = [b for b in d7['backups'] if not b['trashed'] and not b['name'].endswith('_antes.json')]
     check(len(hoy) == 1 and 'Último respaldo' in bar7, 'barra: muestra el último respaldo del Drive', (bar7, [b['name'] for b in d7['backups']]))

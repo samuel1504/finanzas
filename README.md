@@ -20,7 +20,7 @@ Los saldos de Trii, Bancolombia y Nu llegan solo en PDFs protegidos con contrase
 1. Abre <https://script.google.com> → *Nuevo proyecto* → pega el contenido de `apps-script/Code.gs`.
 2. Ejecuta la función `setup` y acepta los permisos (Gmail, Drive, correo). Al terminar, el registro de ejecución muestra el `TOKEN`.
 3. *Implementar* → *Nueva implementación* → tipo *Aplicación web* → ejecutar como **tú**, acceso **Cualquier usuario** → copia la URL que termina en `/exec`.
-4. En la app: *Inversiones → Conector* → pega la URL y el token.
+4. En la app: *Inicio → Conector* (en la barra del conector) → pega la URL y el token.
 
 ## Pruebas
 
@@ -37,7 +37,7 @@ Desde la carpeta del repo (Windows, macOS o Linux):
 - `finanzas-state.json` guarda `{state, rev, savedAt, device}`. Un archivo sin `rev` cuenta como versión 0.
 - La app solo sube si parte de la versión vigente del Drive; si no, nada se pisa: lo que llegó queda en la carpeta `finanzas-conflictos` del Drive (`conflicto_<fecha>_<equipo>_<motivo>.json`) y, si hiciste cambios en ese equipo, la app te pregunta cuál conservar.
 - La app vieja (sin versión) sigue funcionando con la regla anterior por fecha mientras se actualiza.
-- La barra de Inversiones dice "Conector OK" solo si el Drive confirmó que está en la misma versión que el equipo.
+- La barra del conector, en Inicio, dice "Conector OK" solo si el Drive confirmó que está en la misma versión que el equipo.
 
 ## Respaldos con fecha (desde la etapa 2.2)
 

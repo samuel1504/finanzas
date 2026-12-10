@@ -1,0 +1,79 @@
+{
+ "_nota": "Estado FICTICIO para las pruebas. Ningún monto, nombre ni número corresponde a datos reales.",
+ "v": 8,
+ "updatedAt": "2026-12-09T14:00:00.000Z",
+ "month": "2026-12",
+ "ingresos": [],
+ "egresos": [],
+ "gastos": [],
+ "meses": [],
+ "fe": {"actual": 1100000, "meta": 2200000, "lastUpdate": "2026-12-09"},
+ "feMovs": [
+  {"id": "fes_2026-06-01", "fecha": "2026-06-01", "tipo": "saldo", "monto": 0, "saldo": 860000, "nota": "Ejemplo"},
+  {"id": "fes_2026-12-09", "fecha": "2026-12-09", "tipo": "saldo", "monto": 240000, "saldo": 1100000, "nota": "Ejemplo"}
+ ],
+ "prestamo": {
+  "capital": 1200000, "tasaMensual": 0.01, "porEntregar": 0, "entregado": true, "fechaEntrega": "2025-01-01",
+  "pagares": [{"nro": "P-001", "capital": 1200000, "firma": "2025-01-01", "vence": "2030-01-01"}]
+ },
+ "metas": {"a": 3300000, "b": 5500000},
+ "aporteEstimadoAcumulacion": 110000,
+ "legacyAcciones": [],
+ "lastSnapshotDate": "2026-12-09",
+ "historial": [
+  {"fecha": "2026-06-01", "trii": 2600000, "bc": 360000, "nu": 0, "fe": 860000, "sinFE": 2960000, "fuente": "Ejemplo"},
+  {"fecha": "2026-12-09", "trii": 3195000, "bc": 410000, "nu": 0, "fe": 1100000, "sinFE": 3605000, "fuente": "Ejemplo"}
+ ],
+ "trii": {"fecha": "2026-12-09", "total": 3195000, "twr": 5.5, "rendimiento": 123000, "fuente": "Ejemplo"},
+ "instrumentos": [
+  {"id": "acciones_b", "nombre": "Acciones B", "tipo": "accion", "plataforma": "Trii", "valorActual": 1010000, "valorAnterior": 960000, "aportesPeriodo": 0,
+   "benchmark": "Ejemplo", "proximo": "Ejemplo", "ico": "📊", "estado": "activo", "ganancia": 21000, "pctPlataforma": 2.12,
+   "hist": [{"fecha": "2025-01-15", "valor": 510000, "fuente": "Ejemplo (inicio)"}, {"fecha": "2026-12-09", "valor": 1010000, "ganancia": 21000, "fuente": "Ejemplo"}],
+   "detalle": {"fecha": "2026-12-09", "filas": [{"simbolo": "ACCIONX", "n": 10, "valor": 610000, "pct": -2.5}, {"simbolo": "FONDOY", "n": 4, "valor": 400000, "pct": 3.1}]}},
+  {"id": "fondo_dinamico", "nombre": "Fondo Dinámico", "tipo": "fondo", "plataforma": "Trii · acumulación", "valorActual": 830000, "valorAnterior": 770000, "aportesPeriodo": 0,
+   "esAcumulacion": true, "pisoMinimo": 520000, "metaAcumulada": 1040000, "benchmark": "Ejemplo", "proximo": "Ejemplo", "ico": "🌀", "estado": "activo",
+   "ganancia": 52000, "pctPlataforma": 6.68, "rentAnual": 7.1,
+   "hist": [{"fecha": "2025-03-01", "valor": 410000, "fuente": "Ejemplo (inicio)"}, {"fecha": "2026-12-09", "valor": 830000, "ganancia": 52000, "fuente": "Ejemplo"}]},
+  {"id": "fondo_a", "nombre": "Fondo A", "tipo": "fondo", "plataforma": "Trii · largo plazo", "valorActual": 1240000, "valorAnterior": 1130000, "aportesPeriodo": 0,
+   "benchmark": "Ejemplo", "proximo": "Ejemplo", "ico": "🗽", "estado": "activo", "ganancia": 31000, "pctPlataforma": 2.56,
+   "hist": [{"fecha": "2025-03-01", "valor": 620000, "fuente": "Ejemplo (inicio)"}, {"fecha": "2026-12-09", "valor": 1240000, "ganancia": 31000, "fuente": "Ejemplo"}]},
+  {"id": "trii_efectivo", "nombre": "Trii · disponible y en canje", "tipo": "efectivo", "plataforma": "Trii", "valorActual": 115000, "valorAnterior": 0, "aportesPeriodo": 115000,
+   "benchmark": "Ejemplo", "proximo": "Ejemplo", "ico": "💵", "estado": "activo",
+   "hist": [{"fecha": "2026-12-09", "valor": 115000, "fuente": "Ejemplo"}]},
+  {"id": "fondo_c", "nombre": "Fondo C", "tipo": "fondo", "plataforma": "Bancolombia · largo plazo", "valorActual": 410000, "valorAnterior": 360000, "aportesPeriodo": 0,
+   "benchmark": "Ejemplo", "proximo": "Ejemplo", "ico": "🏦", "estado": "activo",
+   "hist": [{"fecha": "2026-06-01", "valor": 360000, "fuente": "Ejemplo"}, {"fecha": "2026-12-09", "valor": 410000, "fuente": "Ejemplo"}]},
+  {"id": "cerrado_a", "nombre": "ACCIONZ", "ico": "🔸", "plataforma": "Trii · acción", "estado": "cerrado", "cerrado": "2026-07", "valorActual": 0, "valorAnterior": 0, "aportesPeriodo": 0,
+   "benchmark": "Ejemplo", "proximo": "—", "hist": [{"fecha": "2026-07-01", "valor": 51000, "pct": -10, "fuente": "Ejemplo"}]},
+  {"id": "cerrado_b", "nombre": "ACCIONW", "ico": "🔹", "plataforma": "Trii · acción", "estado": "cerrado", "cerrado": "2026-07", "valorActual": 0, "valorAnterior": 0, "aportesPeriodo": 0,
+   "benchmark": "Ejemplo", "proximo": "—", "hist": [{"fecha": "2026-07-01", "valor": 62000, "pct": -5, "fuente": "Ejemplo"}]}
+ ],
+ "movimientos": [],
+ "eventosVistos": [],
+ "cfg": {},
+ "lastUserEdit": null,
+ "gastosLog": [],
+ "patches": ["2026-11-20-ejemplo"],
+ "presupuestos": {
+  "2026-12": {
+   "ingresos": [
+    {"id": "salario", "name": "Salario", "valor": 2100000, "recibido": false},
+    {"id": "arriendo", "name": "Arriendo", "valor": 520000, "recibido": false},
+    {"id": "extra", "name": "Trabajo extra", "valor": 230000, "recibido": false}
+   ],
+   "cats": [
+    {"id": "claude", "emoji": "🤖", "name": "Suscripción (20 USD)", "grupo": "nec", "plan": 82000, "fijo": true, "link": null, "usd": 20},
+    {"id": "cel", "emoji": "📱", "name": "Celular", "grupo": "nec", "plan": 52000, "fijo": true, "link": null},
+    {"id": "parq", "emoji": "🅿️", "name": "Parqueadero", "grupo": "nec", "plan": 0, "fijo": true, "link": null, "planNormal": 130000, "excepciones": {"2026-12": 0}},
+    {"id": "lavada", "emoji": "🚿", "name": "Lavada carro", "grupo": "nec", "plan": 42000, "fijo": true, "link": null},
+    {"id": "efectivo", "emoji": "💵", "name": "Efectivo para consumo", "grupo": "gus", "plan": 210000, "fijo": true, "link": null},
+    {"id": "comida", "emoji": "🍔", "name": "Comida y domicilios", "grupo": "gus", "plan": 0, "fijo": false, "link": null},
+    {"id": "diversion", "emoji": "🎉", "name": "Salidas y diversión", "grupo": "gus", "plan": 0, "fijo": false, "link": null},
+    {"id": "otro", "emoji": "📦", "name": "Otros", "grupo": "gus", "plan": 0, "fijo": false, "link": null},
+    {"id": "fe", "emoji": "🛟", "name": "Fondo de emergencia", "grupo": "aho", "plan": 110000, "fijo": true, "link": "fe"},
+    {"id": "inv_trii", "emoji": "📈", "name": "Trii → Fondo A", "grupo": "aho", "plan": 220000, "fijo": true, "link": "inst:fondo_a"},
+    {"id": "inv_fic", "emoji": "🏦", "name": "Bancolombia → Fondo C", "grupo": "aho", "plan": 105000, "fijo": true, "link": "inst:fondo_c"}
+   ]
+  }
+ }
+}

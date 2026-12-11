@@ -1,4 +1,4 @@
-import atexit, json, sys, socket, subprocess, urllib.request
+import atexit, functools, http.server, json, sys, socket, subprocess, threading, urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -6,7 +6,15 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')   # la consola de Windows no siempre usa UTF-8
 
 ROOT = Path(__file__).resolve().parent
-URL = (ROOT / 'index.html').as_uri()
+
+# La app se abre por http (como en GitHub Pages), no como archivo: los navegadores no cargan módulos (core/) desde file://.
+class _Estatico(http.server.SimpleHTTPRequestHandler):
+    extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.js': 'text/javascript', '.json': 'application/json'}
+    def log_message(self, *a): pass   # sin una línea por archivo servido
+_WEB = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(_Estatico, directory=str(ROOT)))
+threading.Thread(target=_WEB.serve_forever, daemon=True).start()
+atexit.register(_WEB.shutdown)
+URL = f'http://127.0.0.1:{_WEB.server_port}/index.html'
 
 # Conector simulado: corre el Code.gs real con un Drive en memoria (apps-script/fake-server.js).
 with socket.socket() as _s:

@@ -8,6 +8,7 @@
 <meta name="apple-mobile-web-app-title" content="Finanzas">
 <meta name="theme-color" content="#0a0a0f">
 <title>Mis Finanzas</title>
+<link rel="modulepreload" href="./core/finanzas-core.js?v=1.0.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,600..800&display=swap" rel="stylesheet">
 <style>
@@ -618,25 +619,17 @@
 // ─── CONSTANTES ───────────────────────────────────────────────────────────
 const KEY = 'samuel_finanzas_v6';
 const KEY_PREVIO = 'samuel_finanzas_previo';   // copia de un estado de una versión anterior a la 8 (ver loadState)
-const MONTH_NAMES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const DAY_NAMES = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const STALE_DAYS = 14;
 
-function nowMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
-}
-function todayISO() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+// La lógica vive en core/finanzas-core.js (FC, se carga al final de la página). Aquí quedan la pantalla y el reloj.
+function nowMonth() { return FC.mesDe(new Date()); }
+function todayISO() { return FC.fechaISO(new Date()); }
 function todayLabel() {
   const d = new Date();
-  return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} de ${MONTH_NAMES[d.getMonth()]} de ${d.getFullYear()}`;
+  return `${DAY_NAMES[d.getDay()]}, ${d.getDate()} de ${FC.NOMBRES_MES[d.getMonth()]} de ${d.getFullYear()}`;
 }
-function daysSince(iso) {
-  if (!iso) return null;
-  const a = new Date(iso.slice(0,10) + 'T12:00:00');
-  const b = new Date(todayISO() + 'T12:00:00');
-  return Math.round((b - a) / 86400000);
-}
+function daysSince(iso) { return FC.diasEntre(iso, todayISO()); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 // ─── ESTADO VACÍO ─────────────────────────────────────────────────────────
@@ -728,16 +721,7 @@ function fmt(n) {
 function fmtSigned(n) { return (n >= 0 ? '+' : '-') + '$' + Math.round(Math.abs(n)).toLocaleString('es-CO'); }
 function pct(n, d) { return d > 0 ? (Math.round(n / d * 1000) / 10).toLocaleString('es-CO', {minimumFractionDigits:1, maximumFractionDigits:1}) + '%' : '—'; }
 // Acepta "1'234.567,89", "1.234.567,89" o "1234567.89"
-function parseCOPNumber(raw) {
-  if (raw === null || raw === undefined) return NaN;
-  let s = String(raw).trim().replace(/[’'`\s$]/g, '');
-  if (s.includes(',')) { s = s.replace(/\./g, '').replace(',', '.'); }
-  else {
-    const parts = s.split('.');
-    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
-  }
-  return parseFloat(s);
-}
+function parseCOPNumber(raw) { return FC.leerNumeroCOP(raw); }
 
 function esReservado(i) { return !!i.reservaPrestamo && !(S.prestamo && S.prestamo.entregado); }
 function reservadoTotal() { return S.instrumentos.filter(esReservado).reduce((s,i)=>s+i.valorActual,0); }
@@ -782,7 +766,7 @@ function closeModalOutside(e, id) { if (e.target.id === id) closeModal(id); }
 function fechaCorta(iso) {
   if (!iso) return '';
   const d = new Date(iso.length <= 10 ? iso + 'T12:00:00' : iso);
-  return `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0,3).toLowerCase()} ${d.getFullYear()}`;
+  return `${d.getDate()} ${FC.NOMBRES_MES[d.getMonth()].slice(0,3).toLowerCase()} ${d.getFullYear()}`;
 }
 function haceDias(iso) {
   const n = daysSince(iso);
@@ -1173,7 +1157,6 @@ const GRUPOS = {
   aho: {n:'Ahorro e inversión', d:'Lo que le pagas a tu yo del futuro', ico:'🐷'},
 };
 const EMOJIS = ['🏠','💡','🛒','🚌','🚕','📱','💳','🩺','💊','🎓','🐶','🍔','🛵','🎉','🍻','🎬','💇','👕','✈️','🎁','⚽','🐷','📈','🏦','🎯','🚗','⛽','🧾','💼','☁️','💾','🤖','🅿️','🚿','💵','📦','🛟'];
-const TRM_RESPALDO = 4000;   // pesos por dólar si no hay TRM guardada (se corrige al pagar con la TRM del día)
 let pid = Date.now();
 const nid = () => 'i' + (pid++).toString(36);
 const digits = s => { const d = String(s).replace(/\D/g, ''); return d ? parseInt(d, 10) : 0; };
@@ -1183,9 +1166,9 @@ const pctR = n => (isFinite(n) ? Math.round(n * 100) : 0) + '%';
 const sumBy = (a, f) => a.reduce((t, x) => t + (+f(x) || 0), 0);
 const $id = id => document.getElementById(id);
 
-function monthAdd(m, k) { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm - 1 + k, 1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; }
-function monthLabel(m) { const [y, mm] = m.split('-').map(Number); return `${MONTH_NAMES[mm-1]} ${y}`; }
-function usdPlan(usd, trm) { trm = trm || (S && S.trm); return Math.round(usd * (trm && trm.valor ? trm.valor : TRM_RESPALDO)); }
+function monthAdd(m, k) { return FC.sumarMeses(m, k); }
+function monthLabel(m) { return FC.nombreMes(m); }
+function usdPlan(usd, trm) { trm = trm || (S && S.trm); return FC.usdAPesos(usd, trm); }
 
 // Plantilla base genérica (todo en $0). Solo se usa si no hay ningún presupuesto: los reales llegan del Drive.
 function basePresupuesto(m, trm) {
@@ -1996,20 +1979,38 @@ function renderInstrumento() {
   $id('insNotas').innerHTML = `<div class="instr-note" style="border-top:none;margin-top:0;padding-top:0"><b>Notas:</b> ${esc(i.benchmark || '—')}<br><b>Próximo movimiento:</b> ${esc(i.proximo || '—')}</div>`;
 }
 
-S = loadState();
-
 // ─── INIT ─────────────────────────────────────────────────────────────────
-if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(()=>{}); }
-asegurarDevice();
-autoRollover();
-try { if (!localStorage.getItem(KEY)) save(); } catch(e) {}
-buildPortfolioModalFields();
-initPresupuestoEventos();
-initGastosEventos();
-renderHome();
-syncAll(false);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { autoRollover(); renderHome(); syncAll(false); } });
+// La llama el módulo de abajo cuando el core ya cargó. Si el core no carga, la app no arranca y no guarda ni sube nada.
+const CORE_REQUERIDO = '1.0.0';
+function coreCompatible(v) {   // mismo número principal y al menos la versión que esta página espera
+  const a = String(v || '').split('.').map(Number), b = CORE_REQUERIDO.split('.').map(Number);
+  return a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
+}
+function falloDeCarga() {
+  if (document.getElementById('falloCarga')) return;
+  document.body.insertAdjacentHTML('afterbegin', '<div id="falloCarga" style="position:fixed;top:0;left:0;right:0;z-index:300;padding:calc(env(safe-area-inset-top) + 14px) 18px 14px;background:#2a1215;color:#fca5a5;font-size:13px;font-weight:600;text-align:center">No se pudo cargar la app. Revisa la conexión y vuelve a abrirla. Tus datos siguen guardados en este equipo.</div>');
+}
+function iniciarApp(nucleo) {
+  if (!nucleo || !coreCompatible(nucleo.VERSION_CORE)) { falloDeCarga(); return; }
+  window.FC = nucleo;
+  S = loadState();
+  if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(()=>{}); }
+  asegurarDevice();
+  autoRollover();
+  try { if (!localStorage.getItem(KEY)) save(); } catch(e) {}
+  buildPortfolioModalFields();
+  initPresupuestoEventos();
+  initGastosEventos();
+  renderHome();
+  syncAll(false);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { autoRollover(); renderHome(); syncAll(false); } });
+}
+window.addEventListener('load', () => { if (!window.FC) falloDeCarga(); });   // el core no llegó (sin señal o error)
 
+</script>
+<script type="module">
+import * as nucleo from './core/finanzas-core.js?v=1.0.0';
+iniciarApp(nucleo);
 </script>
 </body>
 </html>

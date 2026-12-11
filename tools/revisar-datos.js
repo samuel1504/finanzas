@@ -25,7 +25,7 @@ const CONSTANTES_PERMITIDAS = {
   1234567.89: 'único ejemplo ficticio de formato permitido (placeholders y comentarios)',
 };
 // Pruebas: usan montos FICTICIOS a propósito. Igual se revisan con las reglas B, C, D y E.
-const ARCHIVOS_DE_PRUEBA = [/^tests\//, /\.test\.(js|py)$/, /^app\.test\.py$/];
+const ARCHIVOS_DE_PRUEBA = [/^tests\//, /^core\/pruebas\//, /\.test\.(js|py)$/, /^app\.test\.py$/];   // core/pruebas: las del core (viajan con su copia)
 const BINARIOS = /\.(png|jpe?g|gif|webp|heic|bmp|tiff?|pdf|zip|xlsx?|docx?|pptx?)$/i;
 const CORREOS_PERMITIDOS = ['comunicaciones@trii.co', 'nu@nu.com.co', 'alertasynotificaciones@an.notificacionesbancolombia.com', 'noreply@anthropic.com'];
 

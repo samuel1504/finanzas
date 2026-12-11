@@ -1,0 +1,13 @@
+# CHANGELOG de finanzas-core
+
+Formato de versión `MAYOR.MENOR.ARREGLO`:
+- **MENOR** sube cuando se agregan funciones o campos (no rompe a quien ya lo usa).
+- **ARREGLO** sube cuando se corrige algo sin cambiar la interfaz.
+- **MAYOR** sube solo si algo se rompe (se renombra o quita una función, o cambia el significado de un resultado). Se explica aquí qué hacer.
+
+La versión está en `VERSION_CORE` (`core/finanzas-core.js`). `index.html` la carga con `?v=<versión>` y exige el mismo número MAYOR.
+
+## 1.0.0 — en preparación (etapa 3.1)
+
+Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el formato del estado (`VERSION_ESTADO = 8`).
+- Fechas y números: `mesDe`, `fechaISO`, `diasEntre`, `sumarMeses`, `nombreMes`, `leerNumeroCOP`, `usdAPesos`, `NOMBRES_MES`, `TRM_RESPALDO`.

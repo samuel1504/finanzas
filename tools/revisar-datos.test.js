@@ -30,6 +30,9 @@ check(r.code === 0 && /Sin hallazgos/.test(r.out), 'repo limpio: pasa (colores, 
 conArchivo('index.html.bak', 'saldo: $2.468.024', r => check(r.code === 1 && /\[A\].*2\.468\.024/.test(r.out), 'regla A: un monto con separadores en el código hace fallar', r.out));
 conArchivo('notas.md', 'total 1468024 pesos', r => check(r.code === 1 && /\[A\].*1468024/.test(r.out), 'regla A: un monto sin separadores también', r.out));
 conArchivo('app.test.py', "check(x == 1468024)", r => check(r.code === 0, 'regla A: las pruebas pueden tener montos ficticios', r.out));
+conArchivo('core/pruebas/datos-ficticios.json', '{"valor": 1468024}', r => check(r.code === 0, 'regla A: core/pruebas también cuenta como pruebas (montos ficticios)', r.out));
+conArchivo('core/finanzas-core.js', 'const x = 1468024;', r => check(r.code === 1 && /\[A\]/.test(r.out), 'regla A: el core en sí NO puede tener montos', r.out));
+conArchivo('core/pruebas/x.test.js', 'NOMBREX', r => check(r.code === 1 && /\[B\]/.test(r.out), 'regla B: core/pruebas igual se revisa con la lista negra', r.out));
 conArchivo('tests/fixtures/x.json', '{"valor": 2345678}', r => check(r.code === 1 && /\[C\]/.test(r.out), 'regla C: un monto real de la lista negra falla también en las pruebas', r.out));
 conArchivo('a.js', "const v = '2.345.678,00';", r => check(r.code === 1 && /\[C\]/.test(r.out), 'regla C: reconoce el monto real en otro formato', r.out));
 conArchivo('a.js', 'ingreso NOMBREX', r => check(r.code === 1 && /\[B\].*NOMBREX/.test(r.out), 'regla B: palabra de la lista negra', r.out));

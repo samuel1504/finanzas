@@ -444,6 +444,27 @@ with sync_playwright() as p:
     check('Fondo Dinámico' in pP.text_content('#invCerrados') and 'Fondo Nuevo' in pP.inner_text('#invLista'), 'inversiones: el cerrado pasa a cerrados y el nuevo a la lista')
     check(pP.evaluate("aplicarParchesDrive(undefined)") == 0 and pP.evaluate("aplicarParchesDrive([{id:'x', ops:[{tipo:'borrar', fecha:'2026-12-10', fuente:'x'}]}])") == 0, 'app: ignora respuestas sin parches (conector viejo) y operaciones desconocidas')
     check(not eP and not eQ, 'sin errores (parches)', eP + eQ)
+
+    # ── 9) Etapa 3.1: la página carga la lógica desde core/finanzas-core.js
+    import re as _re
+    version = _re.search(r"export const VERSION_CORE = '([\d.]+)'", (ROOT / 'core' / 'finanzas-core.js').read_text(encoding='utf-8')).group(1)
+    html = (ROOT / 'index.html').read_text(encoding='utf-8')
+    pedidas = _re.findall(r"finanzas-core\.js\?v=([\d.]+)", html)
+    check(len(pedidas) == 2 and set(pedidas) == {version} and f"CORE_REQUERIDO = '{version}'" in html, f'index.html pide el core de su versión (?v={version}), sin mezclar versiones por caché', pedidas)
+    pK, eK = newpage(DIC); pK.goto(URL)
+    check(pK.evaluate("FC.VERSION_CORE") == version and not pK.is_visible('#falloCarga'), 'el core carga y la app arranca sin aviso de falla')
+    # Sin core (sin señal): aviso, la app no arranca y no guarda ni sube nada
+    srv('/__reset', {})
+    st_antes = json.dumps(FICTICIO)
+    pF, eF = newpage(DIC, init=con_estado(dict(FICTICIO, cfg={'feedUrl': FEED, 'token': 'tok'})))
+    pF.route('**/core/finanzas-core.js*', lambda r: r.abort())
+    pF.goto(URL)
+    check(pF.is_visible('#falloCarga') and 'No se pudo cargar la app' in pF.inner_text('#falloCarga'), 'sin core: muestra el aviso de falla de carga')
+    guardado = json.loads(pF.evaluate("localStorage.getItem('samuel_finanzas_v6')"))
+    check(pF.evaluate("S") is None and guardado.get('cfg', {}).get('lastSync') is None and guardado['gastosLog'] == FICTICIO['gastosLog'], 'sin core: no arranca ni cambia lo guardado en el equipo')
+    pF.wait_for_timeout(500)
+    check(srv('/__dump')['state'] is None, 'sin core: no sube nada al Drive')
+    check(not eK, 'sin errores (carga del core)', eK)
     b.close()
 
 SERVER.terminate()

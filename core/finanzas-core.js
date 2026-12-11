@@ -282,6 +282,168 @@ export function rubroAporteTrii(st, b) {
   return b.cats.find(x => x.fijo && deTrii(x)) || b.cats.find(x => x.fijo && x.id === 'inv_trii') || null;
 }
 
+// ─── Parches de Claude (finanzas-parches.json en el Drive) ─────────────────
+export function agregarFotoHistorial(o, fuente, fecha) {
+  const g = p => o.instrumentos.filter(i => i.estado !== 'cerrado' && (i.plataforma || '').startsWith(p)).reduce((s, i) => s + i.valorActual, 0);
+  const trii = g('Trii'), bc = g('Bancolombia'), nu = g('Nu') + g('Tránsito');
+  const h = {fecha, trii, bc, nu, fe: o.fe.actual, sinFE: trii + bc + nu, fuente};
+  const k = o.historial.findIndex(x => x.fecha === fecha);
+  if (k >= 0) o.historial[k] = h; else o.historial.push(h);
+  o.historial.sort((a, b) => a.fecha < b.fecha ? -1 : 1);
+}
+
+// ─── Actualizaciones de Claude que llegan por el Drive (finanzas-parches.json, etapa 3.2b) ───
+// Cada parche es DATOS: {id, fecha, detalle, fuente, ops:[...]}. Se aplica una sola vez por estado (st.patches) como un
+// cambio automático, y se sube con la versión del Drive: pasa por el bloqueo, los respaldos y las copias de conflicto.
+// Ninguna operación borra: cada cifra entra al historial con su fuente y fecha; un dato más viejo que el último
+// registrado queda en el historial sin cambiar el saldo. "anular" revierte el efecto de otro parche y deja rastro;
+// un parche anulado no se vuelve a aplicar. st.parchesLog guarda lo necesario para revertir.
+export const OPS_PARCHE = ['saldo_instrumento','saldo_fe','resumen_trii','prestamo','cerrar_instrumento','nuevo_instrumento','anular'];
+export function parcheValido(p) {
+  return p && typeof p.id === 'string' && Array.isArray(p.ops) && p.ops.length > 0 &&
+    p.ops.every(op => op && OPS_PARCHE.includes(op.tipo) && /^\d{4}-\d{2}-\d{2}$/.test(op.fecha || '') && (op.tipo === 'anular' || (op.fuente || '').trim()));
+}
+function aplicarParchesEn(st, lista, cuando) {
+  if (!Array.isArray(lista)) return 0;
+  st.patches = Array.isArray(st.patches) ? st.patches : [];
+  st.parchesLog = Array.isArray(st.parchesLog) ? st.parchesLog : [];
+  const anulados = {};
+  lista.forEach(p => p && (p.ops || []).forEach(op => { if (op && op.tipo === 'anular') anulados[op.parche] = {por: p.id, motivo: op.motivo, fecha: op.fecha}; }));
+  let n = 0;
+  lista.forEach(p => {
+    if (!parcheValido(p) || st.patches.includes(p.id)) return;
+    st.patches.push(p.id); n++;
+    st.parchesLog = st.parchesLog.filter(r => r.id !== p.id);
+    const reg = {id: p.id, fecha: p.fecha, detalle: p.detalle, fuente: p.fuente, aplicado: cuando(), efectos: []};
+    st.parchesLog.push(reg);
+    if (anulados[p.id] && !p.ops.some(op => op.tipo === 'anular')) { reg.anulado = anulados[p.id]; reg.sinAplicar = true; return; }   // nunca se aplica
+    p.ops.forEach((op, k) => reg.efectos.push(aplicarOpParche(st, p.id, op, k)));
+    agregarFotoHistorial(st, 'Actualización de Claude ' + p.fecha, p.fecha);
+  });
+  return n;
+}
+function aplicarOpParche(st, pid, op, k) {
+  const ef = {tipo: op.tipo};
+  const ins = id => st.instrumentos.find(x => x.id === id);
+  const ordenar = i => i.hist.sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  if (op.tipo === 'saldo_instrumento') {
+    const i = ins(op.id); ef.id = op.id;
+    if (!i) { ef.omitida = 'no existe el instrumento'; return ef; }
+    i.hist = i.hist || [];
+    const ult = ultimoHist(i);
+    const h = {fecha: op.fecha, valor: op.valor, fuente: op.fuente, parche: pid};
+    if (op.ganancia != null) h.ganancia = op.ganancia;
+    if (op.pct != null) h.pct = op.pct;
+    i.hist.push(h); ordenar(i);
+    if (ult && op.fecha < ult.fecha) { ef.soloHistorial = true; return ef; }
+    ef.prev = {valorActual: i.valorActual, valorAnterior: i.valorAnterior, aportesPeriodo: i.aportesPeriodo, aportesEstimados: i.aportesEstimados,
+      ganancia: i.ganancia, pctPlataforma: i.pctPlataforma, rentAnual: i.rentAnual, estimado: i.estimado, aprox: i.aprox};
+    const inv = x => x && x.ganancia != null ? x.valor - x.ganancia : null;
+    const a = inv(ult), b = inv(h);
+    i.valorAnterior = i.valorActual; i.valorActual = op.valor;
+    i.aportesPeriodo = a != null && b != null ? Math.round(b - a) : 0; i.aportesEstimados = a != null && b != null;
+    i.estimado = false; i.aprox = false;
+    if (op.ganancia != null) { i.ganancia = op.ganancia; i.pctPlataforma = op.pct != null ? op.pct : null; }
+    if (op.rentAnual != null) i.rentAnual = op.rentAnual;
+    ef.valor = op.valor;
+  } else if (op.tipo === 'saldo_fe') {
+    const id = 'p_' + pid + '_' + k;
+    if (st.fe.lastUpdate && op.fecha < st.fe.lastUpdate) {
+      st.feMovs.push({id, fecha: op.fecha, tipo:'saldo', monto: 0, saldo: op.valor, nota: op.fuente + ' · dato anterior al último registrado (no cambia el saldo)', parche: pid});
+      ef.soloHistorial = true; return ef;
+    }
+    ef.prev = {actual: st.fe.actual, lastUpdate: st.fe.lastUpdate};
+    const dif = op.valor - st.fe.actual;
+    st.fe.actual = op.valor; st.fe.lastUpdate = op.fecha;
+    st.feMovs.push({id, fecha: op.fecha, tipo:'saldo', monto: dif, saldo: op.valor, nota: op.fuente, parche: pid});
+    ef.valor = op.valor; ef.mov = id;
+  } else if (op.tipo === 'resumen_trii') {
+    const nuevo = {fecha: op.fecha, total: op.total, twr: op.twr != null ? op.twr : null, rendimiento: op.rendimiento != null ? op.rendimiento : null, fuente: op.fuente, parche: pid};
+    st.triiHist = Array.isArray(st.triiHist) ? st.triiHist : [];
+    if (st.trii && st.trii.fecha > op.fecha) { st.triiHist.push(nuevo); ef.soloHistorial = true; return ef; }
+    ef.prev = st.trii ? JSON.parse(JSON.stringify(st.trii)) : null;
+    if (st.trii) st.triiHist.push(st.trii);
+    st.trii = nuevo;
+  } else if (op.tipo === 'prestamo') {
+    const pr = st.prestamo = st.prestamo || {capital: 0};
+    const hist = pr.hist = Array.isArray(pr.hist) ? pr.hist : [];
+    const campos = ['capital','tasaMensual','porEntregar','entregado','fechaEntrega','pagares'];
+    const nuevo = {}; campos.forEach(c => { if (op[c] !== undefined) nuevo[c] = JSON.parse(JSON.stringify(op[c])); });
+    if (pr.actualizado && op.fecha < pr.actualizado) { hist.push(Object.assign({fecha: op.fecha, fuente: op.fuente, parche: pid, soloHistorial: true}, nuevo)); ef.soloHistorial = true; return ef; }
+    const prev = {}; campos.concat(['fuente','actualizado','parche']).forEach(c => { if (pr[c] !== undefined) prev[c] = JSON.parse(JSON.stringify(pr[c])); });
+    hist.push(Object.assign({reemplazadoEl: op.fecha, por: pid}, prev));
+    ef.prev = prev;
+    Object.assign(pr, nuevo, {fuente: op.fuente, actualizado: op.fecha, parche: pid});
+  } else if (op.tipo === 'cerrar_instrumento') {
+    const i = ins(op.id); ef.id = op.id;
+    if (!i || i.estado === 'cerrado') { ef.omitida = i ? 'ya estaba cerrado' : 'no existe el instrumento'; return ef; }
+    ef.prev = {estado: i.estado, cerrado: i.cerrado, valorActual: i.valorActual, valorAnterior: i.valorAnterior};
+    (i.hist = i.hist || []).push({fecha: op.fecha, valor: i.valorActual, fuente: op.fuente, parche: pid, cierre: true});
+    i.estado = 'cerrado'; i.cerrado = op.fecha.slice(0, 7); i.valorAnterior = i.valorActual; i.valorActual = 0; i.cerradoPor = pid;
+  } else if (op.tipo === 'nuevo_instrumento') {
+    ef.id = op.id;
+    if (ins(op.id)) { ef.omitida = 'ya existe un instrumento con ese id'; return ef; }
+    st.instrumentos.push({id: op.id, nombre: op.nombre, tipo: op.clase || 'fondo', plataforma: op.plataforma, ico: op.ico || '📈', estado:'activo',
+      valorActual: op.valor, valorAnterior: 0, aportesPeriodo: 0, benchmark: op.benchmark || '', proximo: op.proximo || '', creadoPor: pid,
+      hist: [{fecha: op.fecha, valor: op.valor, fuente: op.fuente, parche: pid}]});
+  } else if (op.tipo === 'anular') {
+    ef.parche = op.parche;
+    const obj = st.parchesLog.find(r => r.id === op.parche);
+    if (!obj) { ef.omitida = 'el parche no estaba aplicado en este estado'; return ef; }
+    if (obj.anulado && !obj.sinAplicar) { ef.omitida = 'ya estaba anulado'; return ef; }
+    obj.anulado = {por: pid, motivo: op.motivo, fecha: op.fecha};
+    ef.revertidos = obj.efectos.slice().reverse().filter(e => revertirEfecto(st, obj.id, e, pid, op)).length;
+  }
+  return ef;
+}
+// Revierte un efecto solo si lo que puso el parche sigue vigente; si después hubo otro dato, ese se respeta.
+// Nada se borra: lo del parche queda marcado como anulado y la reversión queda registrada.
+function revertirEfecto(st, objId, e, pid, op) {
+  const nota = 'Anulado por ' + pid + ': ' + op.motivo;
+  if (e.omitida) return false;
+  const i = e.id ? st.instrumentos.find(x => x.id === e.id) : null;
+  if (e.tipo === 'saldo_instrumento' && i) {
+    (i.hist || []).forEach(h => { if (h.parche === objId) { h.anulado = true; h.notaAnulacion = nota; } });
+    if (e.soloHistorial || i.valorActual !== e.valor) return false;
+    Object.assign(i, e.prev); return true;
+  }
+  if (e.tipo === 'saldo_fe') {
+    (st.feMovs || []).forEach(m => { if (m.parche === objId) { m.anulado = true; m.notaAnulacion = nota; } });
+    if (e.soloHistorial || st.fe.actual !== e.valor) return false;
+    const dif = e.prev.actual - st.fe.actual;
+    st.fe.actual = e.prev.actual; st.fe.lastUpdate = e.prev.lastUpdate;
+    st.feMovs.push({id: 'p_' + pid + '_rev_' + objId, fecha: op.fecha, tipo:'anulado', monto: dif, saldo: st.fe.actual, nota, parche: pid});
+    return true;
+  }
+  if (e.tipo === 'resumen_trii') {
+    (st.triiHist || []).forEach(t => { if (t.parche === objId) t.anulado = true; });
+    if (e.soloHistorial || !st.trii || st.trii.parche !== objId) return false;
+    st.triiHist.push(Object.assign({}, st.trii, {anulado: true, notaAnulacion: nota}));
+    st.trii = e.prev; return true;
+  }
+  if (e.tipo === 'prestamo') {
+    const pr = st.prestamo;
+    (pr.hist || []).forEach(h => { if (h.parche === objId) h.anulado = true; });
+    if (e.soloHistorial || pr.parche !== objId) return false;
+    const actual = {}; ['capital','tasaMensual','porEntregar','entregado','fechaEntrega','pagares','fuente','actualizado','parche'].forEach(c => { if (pr[c] !== undefined) actual[c] = pr[c]; delete pr[c]; });
+    pr.hist.push(Object.assign({anuladoEl: op.fecha, nota}, actual));
+    Object.assign(pr, e.prev); return true;
+  }
+  if (e.tipo === 'cerrar_instrumento' && i) {
+    if (i.cerradoPor !== objId) return false;
+    (i.hist || []).forEach(h => { if (h.parche === objId) { h.anulado = true; h.notaAnulacion = nota; } });
+    delete i.cerradoPor; Object.assign(i, e.prev); return true;
+  }
+  if (e.tipo === 'nuevo_instrumento') {
+    const n = st.instrumentos.find(x => x.id === e.id);
+    if (!n || n.creadoPor !== objId || n.estado === 'cerrado') return false;
+    n.hist.push({fecha: op.fecha, valor: 0, fuente: nota, parche: pid, cierre: true});
+    n.valorAnterior = n.valorActual; n.valorActual = 0; n.estado = 'cerrado'; n.cerrado = op.fecha.slice(0, 7); n.anulado = true;
+    return true;
+  }
+  return false;
+}
+
 // ─── Operaciones que necesitan almacén, hora o ids ───────────────────────
 // almacen: {leer(nombre) → texto|null, escribir(nombre, texto)} con nombres 'estado', 'previo' y 'conflicto'.
 // ahora: () → Date. nuevoId: () → texto único (el mismo generador que usa quien llama, para no repetir ids).
@@ -354,6 +516,8 @@ export function crearCore({ almacen, ahora, nuevoId, alPagarEnDolares } = {}) {
     //  - Ingreso en Bancolombia con monto igual a un ingreso pendiente → lo marca recibido.
     // Un evento ya aplicado se reconoce por las DOS fuentes: eventosVistos y los movimientos guardados (si una app
     // vieja recorta una de las dos listas, la otra evita aplicarlo dos veces). Devuelve cuántos eventos eran nuevos.
+    // Aplica las actualizaciones de Claude que llegan por el Drive (cada una una sola vez). Devuelve cuántas eran nuevas.
+    aplicarParches(st, lista) { return aplicarParchesEn(st, lista, () => ahora().toISOString()); },
     aplicarEventos(st, events) {
       const seen = new Set(st.eventosVistos);
       st.movimientos.forEach(m => { if (m.id) seen.add(m.id); });

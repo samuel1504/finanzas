@@ -16,3 +16,4 @@ Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el
 - Nuevas (la página del celular no las usa): `puntosHistorial(estado)` y `validar(estado)`.
 - Presupuesto (puras): `basePresupuesto`, `copiarPresupuesto`, `mesesConPresupuesto`, `presupuestoDe`, `presupuestoReferencia`, `gastosDelMes`, `realCat`, `pagoFijo`, `totalesPlan`, `feMensual`, `rubroAporteTrii`.
 - `crearCore` agrega `registrarMovFE`, `aplicarEnlace`, `asegurarPresupuesto`, `pagarFijo`, `quitarGasto`, `registrarMovimiento`, `cierreDeMes` y `aplicarEventos` (reglas de hoy, sin cambios), y la opción `alPagarEnDolares`.
+- Parches de Claude: `OPS_PARCHE`, `parcheValido`, `agregarFotoHistorial`; `crearCore().aplicarParches(estado, lista)` (las 7 operaciones y `anular`, sin cambios).

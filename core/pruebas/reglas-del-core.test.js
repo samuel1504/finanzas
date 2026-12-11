@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import * as C from '../finanzas-core.js';
 
 const fuente = readFileSync(new URL('../finanzas-core.js', import.meta.url), 'utf8');
-const codigo = fuente.split('\n').filter(l => !l.trim().startsWith('//')).join('\n');   // sin comentarios
+const codigo = fuente.split('\n').filter(l => !l.trim().startsWith('//')).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');   // sin comentarios
 
 test('no usa nada propio del navegador ni de la pantalla', () => {
   for (const p of ['window', 'document', 'localStorage', 'sessionStorage', 'navigator', 'alert', 'confirm', 'prompt', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'structuredClone', 'require(', 'process.'])
@@ -30,6 +30,7 @@ test('sin datos personales: ninguna cifra con forma de monto grande', () => {
 
 test('lo exportado es estable (la interfaz solo crece)', () => {
   // Si esta prueba falla porque se QUITÓ algo, es un cambio que rompe: subir el número MAYOR y explicarlo en el CHANGELOG.
-  const minimo = ['VERSION_CORE', 'VERSION_ESTADO', 'NOMBRES_MES', 'TRM_RESPALDO', 'mesDe', 'fechaISO', 'diasEntre', 'sumarMeses', 'nombreMes', 'leerNumeroCOP', 'usdAPesos'];
+  const minimo = ['VERSION_CORE', 'VERSION_ESTADO', 'NOMBRES_MES', 'TRM_RESPALDO', 'mesDe', 'fechaISO', 'diasEntre', 'sumarMeses', 'nombreMes', 'leerNumeroCOP', 'usdAPesos',
+    'estadoInicial', 'estadoVacio', 'esVersionAnterior', 'normalizar', 'migrar', 'estadoParaSubir', 'crearCore'];
   for (const k of minimo) assert.ok(k in C, 'falta ' + k);
 });

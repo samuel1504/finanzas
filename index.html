@@ -635,62 +635,24 @@ function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'
 // ─── ESTADO VACÍO ─────────────────────────────────────────────────────────
 // La app no trae datos en el código (el repo es público): todo llega del Drive por el conector, con token.
 // Un equipo nuevo arranca vacío y, al configurar el conector, toma el estado del Drive.
-function defaultState() {
-  return {
-    v: 8,
-    updatedAt: new Date().toISOString(),
-    month: nowMonth(),
-    fe: {actual: 0, meta: 0, lastUpdate: null},
-    feMovs: [],
-    prestamo: {capital: 0, tasaMensual: 0, porEntregar: 0, entregado: false, fechaEntrega: null, pagares: []},
-    metas: {a: 0, b: 0},
-    aporteEstimadoAcumulacion: 0,
-    instrumentos: [],
-    lastSnapshotDate: null,
-    historial: [],
-    trii: null,
-    movimientos: [],
-    eventosVistos: [],
-    patches: [],
-    parchesLog: [],
-    // cfg es local de cada equipo: nunca se sube al Drive.
-    //  baseRev: versión del Drive de la que parte este equipo (null = nunca sincronizado con versiones)
-    //  remoteRev: última versión del Drive confirmada · dirty: hay cambios sin subir · userDirty: alguno lo hizo el usuario
-    cfg: {feedUrl:'', token:'', lastSync:null, lastError:null, lastEventTs:'', device:'', baseRev:null, remoteRev:null, dirty:false, userDirty:false, editSeq:0, keepPrevious:false, pushError:null, lastPush:null},
-    lastUserEdit: null,
-    presupuestos: {},
-    gastosLog: [],
-  };
-}
-function estadoVacio(st) { return !(st.instrumentos || []).length && !(st.gastosLog || []).length && !st.lastUserEdit && !(st.fe && st.fe.actual); }
+function defaultState() { return FC.estadoInicial(new Date()); }
+function estadoVacio(st) { return FC.estadoVacio(st); }
+
+// El core guarda en este equipo con las claves de siempre (no cambian: así no se pierde lo guardado).
+const CLAVES_ALMACEN = {estado: KEY, previo: KEY_PREVIO, conflicto: 'samuel_finanzas_conflicto'};
+const almacenLocal = {leer: n => localStorage.getItem(CLAVES_ALMACEN[n]), escribir: (n, t) => localStorage.setItem(CLAVES_ALMACEN[n], t)};
+let CORE = null;   // FC.crearCore(...) con el almacén, el reloj y los ids de esta página (se crea en iniciarApp)
 
 // ─── CARGA, MIGRACIÓN Y CIERRE AUTOMÁTICO DE MES ─────────────────────────
 let avisoCarga = null;
 function loadState() {
-  let guardado = null;
-  try { guardado = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { guardado = null; }
-  if (guardado && (guardado.v || 0) >= 8) return normalize(guardado);
-  if (guardado) {
-    // Estado de una versión anterior (ya no hay migraciones en el código): se guarda aparte, sin tocarlo, y el equipo
-    // arranca vacío para tomar los datos del Drive. La copia se puede importar desde Conector → Importar respaldo.
-    try { localStorage.setItem(KEY_PREVIO, JSON.stringify({guardado: new Date().toISOString(), state: guardado})); } catch (e) {}
-    avisoCarga = 'Este equipo tenía datos de una versión anterior de la app. Se guardaron como copia en el equipo y se tomarán los datos del Drive.';
-    const d = defaultState(); d.cfg = Object.assign(d.cfg, (guardado && guardado.cfg) || {}, {baseRev: null, dirty: false, userDirty: false});
-    return normalize(d);
-  }
-  return normalize(defaultState());
+  // Un estado de una versión anterior (ya no hay migraciones en el código) se guarda aparte, sin tocarlo, y el equipo
+  // arranca vacío para tomar los datos del Drive. La copia se puede importar desde Conector → Importar respaldo.
+  const r = CORE.cargar();
+  if (r.versionAnterior) avisoCarga = 'Este equipo tenía datos de una versión anterior de la app. Se guardaron como copia en el equipo y se tomarán los datos del Drive.';
+  return r.estado;
 }
-function normalize(s) {
-  const d = defaultState();
-  const out = Object.assign({}, d, s);
-  out.cfg = Object.assign({}, d.cfg, s.cfg || {});
-  out.metas = Object.assign({}, d.metas, s.metas || {});
-  out.fe = Object.assign({}, d.fe, s.fe || {});
-  out.prestamo = Object.assign({}, d.prestamo, s.prestamo || {});
-  ['historial','movimientos','eventosVistos','gastosLog','instrumentos','feMovs','patches','parchesLog'].forEach(k => { if (!Array.isArray(out[k])) out[k] = d[k]; });
-  if (!out.presupuestos || typeof out.presupuestos !== 'object') out.presupuestos = {};
-  return out;
-}
+function normalize(s) { return FC.normalizar(s, new Date()); }
 // Al abrir la app en un mes nuevo: el mes en curso pasa a ser el nuevo y, si no tiene presupuesto, se crea copiando el último.
 function autoRollover() {
   let changed = false;
@@ -702,16 +664,15 @@ function autoRollover() {
 var S = null;   // se carga en INIT, después de definir todo lo que usa la migración
 
 // Marca que el cambio lo hizo el usuario en la app (no el conector ni el cierre automático).
-function markUser() { S.lastUserEdit = new Date().toISOString(); S.cfg.userDirty = true; }
+function markUser() { CORE.marcarEditado(S); }
 // Guarda un cambio de datos: queda pendiente de subir al Drive.
 function save() {
-  S.updatedAt = new Date().toISOString();
-  S.cfg.dirty = true; S.cfg.editSeq = (S.cfg.editSeq || 0) + 1;
+  CORE.marcarCambio(S);
   persistLocal();
   schedulePush();
 }
 // Guarda en el equipo sin marcar cambios (configuración del conector, estado de la sincronización).
-function persistLocal() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
+function persistLocal() { try { CORE.guardarLocal(S); } catch(e) {} }
 
 // ─── FORMATOS ─────────────────────────────────────────────────────────────
 function fmt(n) {
@@ -979,7 +940,7 @@ function infoDrive(r) {
   S.cfg.avisoDrive = r.aviso || null;
   if (r.ultimoRespaldo !== undefined) S.cfg.ultimoRespaldo = r.ultimoRespaldo || null;
 }
-function estadoParaSubir() { const c = JSON.parse(JSON.stringify(S)); c.cfg = {}; return c; }   // la URL, el token y la sincronización no se suben
+function estadoParaSubir() { return FC.estadoParaSubir(S); }   // la URL, el token y la sincronización no se suben
 
 // ─── Sincronización con versiones ───
 // El Drive guarda un número de versión. Este equipo recuerda de cuál partió (cfg.baseRev) y el conector solo acepta
@@ -1993,6 +1954,7 @@ function falloDeCarga() {
 function iniciarApp(nucleo) {
   if (!nucleo || !coreCompatible(nucleo.VERSION_CORE)) { falloDeCarga(); return; }
   window.FC = nucleo;
+  CORE = FC.crearCore({almacen: almacenLocal, ahora: () => new Date(), nuevoId: () => nid()});
   S = loadState();
   if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(()=>{}); }
   asegurarDevice();

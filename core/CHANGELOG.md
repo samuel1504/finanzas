@@ -11,3 +11,4 @@ La versión está en `VERSION_CORE` (`core/finanzas-core.js`). `index.html` la c
 
 Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el formato del estado (`VERSION_ESTADO = 8`).
 - Fechas y números: `mesDe`, `fechaISO`, `diasEntre`, `sumarMeses`, `nombreMes`, `leerNumeroCOP`, `usdAPesos`, `NOMBRES_MES`, `TRM_RESPALDO`.
+- Estado: `estadoInicial`, `estadoVacio`, `esVersionAnterior`, `normalizar`, `migrar`, `estadoParaSubir`; `crearCore({almacen, ahora, nuevoId})` con `cargar` (→ `{estado, versionAnterior}`), `guardarLocal`, `marcarEditado`, `marcarCambio`.

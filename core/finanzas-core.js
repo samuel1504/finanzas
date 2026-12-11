@@ -444,6 +444,67 @@ function revertirEfecto(st, objId, e, pid, op) {
   return false;
 }
 
+// ─── Sincronización con el Drive: la decisión (pura) ──────────────────────
+// El Drive guarda un número de versión (rev). Cada equipo recuerda de cuál partió (cfg.baseRev); el conector solo
+// acepta una subida que parta de la versión vigente. Esta función solo DECIDE qué hacer con el estado del Drive
+// (remoto, versión rev) frente al del equipo; no pregunta, no guarda y no sube:
+//   'subir'     el Drive está vacío: hay que subir lo de este equipo (baseRev = rev, dirty = true)
+//   'iguales'   el equipo nunca se sincronizó con versiones pero ya es igual al Drive (baseRev = rev, sin pendientes)
+//   'adoptar'   tomar el estado del Drive (equipo sin datos propios, o solo con cambios automáticos)
+//   'conflicto' hay cambios del usuario aquí y el Drive también cambió: el usuario elige
+//   'nada'      nadie más cambió el Drive
+export function decidirSincronizacion(st, remoto, rev) {
+  const c = st.cfg;
+  if (c.baseRev == null) {                       // este equipo nunca se sincronizó con versiones
+    if (!remoto) return 'subir';                 // Drive vacío: se sube lo de aquí
+    if (!st.lastUserEdit) return 'adoptar';      // equipo sin datos propios (p. ej. nuevo)
+    if (remoto.updatedAt === st.updatedAt) return 'iguales';
+    return 'conflicto';
+  }
+  if (rev === c.baseRev) return 'nada';          // nadie más cambió el Drive
+  if (!remoto) return 'subir';                   // el Drive se vació: se vuelve a subir lo de aquí
+  if (!c.userDirty) return 'adoptar';            // aquí solo hubo cambios automáticos: se rehacen sobre lo del Drive
+  return 'conflicto';
+}
+
+// ─── Cliente del conector (Apps Script) ──────────────────────────────────
+// Recibe la URL, el token y la función fetch (no los busca en ningún lado). El token solo viaja al conector:
+// nunca se incluye en los mensajes de error que arma este cliente.
+export function crearConector({ url, token, fetch: pedir }) {
+  // GET con parámetros: {action, ...}. Devuelve el JSON del conector (que puede traer {error}).
+  const consultar = params => {
+    const q = new URLSearchParams({token, ...params}).toString();
+    return pedir(url + (url.includes('?') ? '&' : '?') + q).then(r => r.json());
+  };
+  // POST. Devuelve la respuesta, o null si no se pudo leer (p. ej. el navegador no deja leerla por CORS).
+  const enviar = async body => {
+    let r;
+    try { r = await pedir(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body)}); }
+    catch (e) { return null; }
+    try { return await r.json(); } catch (e) { return null; }
+  };
+  const version = () => consultar({action:'rev'});
+  return {
+    consultar,
+    estado: () => consultar({action:'state'}),
+    eventos: desde => consultar({action:'events', since: desde || ''}),
+    parches: () => consultar({action:'parches'}),
+    version,
+    // Sube el estado partiendo de baseRev. null = no se pudo leer la respuesta (confirmar con confirmarSubida).
+    subir: ({baseRev, device, pushId, keepPrevious, state}) => enviar({token, baseRev, device, pushId, keepPrevious: !!keepPrevious, state}),
+    // Guarda una copia de conflicto en el Drive (no cambia el estado vigente).
+    guardarConflicto: ({device, motivo, pushId, state}) => enviar({token, action:'conflicto', device, motivo, pushId, state}),
+    // Plan B si la respuesta de subir no se pudo leer: busca el pushId en la versión del Drive.
+    async confirmarSubida(pushId) {
+      const v = await version();
+      if (v.error) throw new Error(v.error);
+      const p = (v.pushes || []).find(x => x.pushId === pushId);
+      if (!p) throw new Error('el Drive no confirmó la subida');
+      return p;
+    },
+  };
+}
+
 // ─── Operaciones que necesitan almacén, hora o ids ───────────────────────
 // almacen: {leer(nombre) → texto|null, escribir(nombre, texto)} con nombres 'estado', 'previo' y 'conflicto'.
 // ahora: () → Date. nuevoId: () → texto único (el mismo generador que usa quien llama, para no repetir ids).
@@ -516,6 +577,17 @@ export function crearCore({ almacen, ahora, nuevoId, alPagarEnDolares } = {}) {
     //  - Ingreso en Bancolombia con monto igual a un ingreso pendiente → lo marca recibido.
     // Un evento ya aplicado se reconoce por las DOS fuentes: eventosVistos y los movimientos guardados (si una app
     // vieja recorta una de las dos listas, la otra evita aplicarlo dos veces). Devuelve cuántos eventos eran nuevos.
+    // Toma el estado del Drive conservando la configuración de este equipo (el mismo objeto cfg). Devuelve el estado nuevo.
+    adoptarRemoto(st, remoto, rev) {
+      const cfg = st.cfg, parches = (remoto.patches || []).length;
+      const nuevo = normalizar(remoto, ahora()); nuevo.cfg = cfg;
+      cfg.baseRev = rev; cfg.remoteRev = rev; cfg.userDirty = false; cfg.keepPrevious = false;
+      cfg.dirty = (nuevo.patches || []).length !== parches;   // si se aplicaron actualizaciones de Claude, hay que subirlas
+      cfg.lastEventTs = '';                                    // vuelve a pedir los eventos; los ya vistos se ignoran
+      return nuevo;
+    },
+    // Copia en el equipo de lo que se descartó en un conflicto.
+    guardarCopiaConflicto(estadoSubible) { almacen.escribir('conflicto', JSON.stringify({guardado: ahora().toISOString(), state: estadoSubible})); },
     // Aplica las actualizaciones de Claude que llegan por el Drive (cada una una sola vez). Devuelve cuántas eran nuevas.
     aplicarParches(st, lista) { return aplicarParchesEn(st, lista, () => ahora().toISOString()); },
     aplicarEventos(st, events) {

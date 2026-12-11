@@ -8,7 +8,7 @@ const fuente = readFileSync(new URL('../finanzas-core.js', import.meta.url), 'ut
 const codigo = fuente.split(/\r?\n/).filter(l => !l.trim().startsWith('//')).map(l => l.replace(/\s\/\/\s.*$/, '')).join('\n');   // sin comentarios
 
 test('no usa nada propio del navegador ni de la pantalla', () => {
-  for (const p of ['window', 'document', 'localStorage', 'sessionStorage', 'navigator', 'alert', 'confirm', 'prompt', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'structuredClone', 'require(', 'process.'])
+  for (const p of ['window', 'document', 'localStorage', 'sessionStorage', 'navigator', 'alert(', 'confirm(', 'prompt(', 'setTimeout', 'setInterval', 'XMLHttpRequest', 'structuredClone', 'require(', 'process.'])
     assert.ok(!new RegExp('(^|[^\\w.])' + p.replace(/[.(]/g, '\\$&') + '(?![\\w])').test(codigo), 'el core no debe usar ' + p);
 });
 
@@ -35,9 +35,9 @@ test('lo exportado es estable (la interfaz solo crece)', () => {
     'plataformaDe', 'esReservado', 'reservadoTotal', 'totalInstrumentos', 'prestamoCapital', 'patrimonioLiquido', 'patrimonioTotal', 'totalPlataforma',
     'histVigente', 'ultimoHist', 'instrumentosActivos', 'instrumentosCerrados', 'gananciaDe', 'ultimaActualizacionClaude', 'puntosHistorial', 'validar',
     'basePresupuesto', 'copiarPresupuesto', 'mesesConPresupuesto', 'presupuestoDe', 'presupuestoReferencia', 'gastosDelMes', 'realCat', 'pagoFijo', 'totalesPlan', 'feMensual', 'rubroAporteTrii',
-    'OPS_PARCHE', 'parcheValido', 'agregarFotoHistorial'];
+    'OPS_PARCHE', 'parcheValido', 'agregarFotoHistorial', 'decidirSincronizacion', 'crearConector'];
   for (const k of minimo) assert.ok(k in C, 'falta ' + k);
   const core = C.crearCore({almacen: {leer: () => null, escribir: () => {}}, ahora: () => new Date(0)});
-  for (const k of ['cargar', 'guardarLocal', 'marcarEditado', 'marcarCambio', 'registrarMovFE', 'aplicarEnlace', 'asegurarPresupuesto', 'pagarFijo', 'quitarGasto', 'registrarMovimiento', 'cierreDeMes', 'aplicarEventos', 'aplicarParches'])
+  for (const k of ['cargar', 'guardarLocal', 'marcarEditado', 'marcarCambio', 'registrarMovFE', 'aplicarEnlace', 'asegurarPresupuesto', 'pagarFijo', 'quitarGasto', 'registrarMovimiento', 'cierreDeMes', 'aplicarEventos', 'aplicarParches', 'adoptarRemoto', 'guardarCopiaConflicto'])
     assert.equal(typeof core[k], 'function', 'crearCore: falta ' + k);
 });

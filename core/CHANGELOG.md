@@ -17,3 +17,5 @@ Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el
 - Presupuesto (puras): `basePresupuesto`, `copiarPresupuesto`, `mesesConPresupuesto`, `presupuestoDe`, `presupuestoReferencia`, `gastosDelMes`, `realCat`, `pagoFijo`, `totalesPlan`, `feMensual`, `rubroAporteTrii`.
 - `crearCore` agrega `registrarMovFE`, `aplicarEnlace`, `asegurarPresupuesto`, `pagarFijo`, `quitarGasto`, `registrarMovimiento`, `cierreDeMes` y `aplicarEventos` (reglas de hoy, sin cambios), y la opción `alPagarEnDolares`.
 - Parches de Claude: `OPS_PARCHE`, `parcheValido`, `agregarFotoHistorial`; `crearCore().aplicarParches(estado, lista)` (las 7 operaciones y `anular`, sin cambios).
+- Sincronización: `decidirSincronizacion(estado, remoto, rev)` (pura: `subir`, `iguales`, `adoptar`, `conflicto` o `nada`); `crearCore` agrega `adoptarRemoto` y `guardarCopiaConflicto`. El orden de sincronizar (leer, aplicar, subir, preguntar) sigue en quien usa el core.
+- Conector: `crearConector({url, token, fetch})` con `consultar`, `estado`, `eventos`, `parches`, `version`, `subir`, `guardarConflicto` y `confirmarSubida`.

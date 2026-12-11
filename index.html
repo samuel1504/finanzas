@@ -918,10 +918,9 @@ function saveConfig() {
   S.cfg.lastError = null; S.cfg.pushError = null;
   persistLocal(); closeModal('configModal'); syncAll(true);
 }
-function feedGet(params) {
-  const q = new URLSearchParams({token: S.cfg.token, ...params}).toString();
-  return fetch(S.cfg.feedUrl + (S.cfg.feedUrl.includes('?') ? '&' : '?') + q).then(r => r.json());
-}
+// Cliente del conector (en el core), con la URL y el token de este equipo.
+function conector() { return FC.crearConector({url: S.cfg.feedUrl, token: S.cfg.token, fetch: (...a) => fetch(...a)}); }
+function feedGet(params) { return conector().consultar(params); }
 function asegurarDevice() {
   if (S.cfg.device) return;
   const ua = navigator.userAgent;
@@ -975,26 +974,18 @@ async function syncAll(manual) {
   renderAll(); renderInversiones(); renderHome();
 }
 // Decide qué hacer con el estado del Drive (remote, versión rev) frente al de este equipo.
+// La decisión vive en el core (FC.decidirSincronizacion); aquí se ejecuta: preguntar, guardar y subir son de la página.
 async function reconciliar(remote, rev) {
   const c = S.cfg;
   c.remoteRev = rev;
-  if (c.baseRev == null) {                       // este equipo nunca se sincronizó con versiones
-    if (!remote) { c.baseRev = rev; c.dirty = true; return; }            // Drive vacío: se sube lo de aquí
-    if (!S.lastUserEdit) return adoptar(remote, rev);                     // equipo sin datos propios (p. ej. nuevo)
-    if (remote.updatedAt === S.updatedAt) { c.baseRev = rev; c.dirty = false; c.userDirty = false; return; }   // ya iguales
-    return resolverConflicto(remote, rev);
-  }
-  if (rev === c.baseRev) return;                 // nadie más cambió el Drive
-  if (!remote) { c.baseRev = rev; c.dirty = true; return; }               // el Drive se vació: se vuelve a subir lo de aquí
-  if (!c.userDirty) return adoptar(remote, rev); // aquí solo hubo cambios automáticos: se rehacen sobre lo del Drive
-  return resolverConflicto(remote, rev);
+  const d = FC.decidirSincronizacion(S, remote, rev);
+  if (d === 'subir') { c.baseRev = rev; c.dirty = true; return; }                        // Drive vacío: se sube lo de aquí
+  if (d === 'iguales') { c.baseRev = rev; c.dirty = false; c.userDirty = false; return; }  // ya iguales
+  if (d === 'adoptar') return adoptar(remote, rev);
+  if (d === 'conflicto') return resolverConflicto(remote, rev);
 }
 function adoptar(remote, rev) {
-  const cfg = S.cfg, parches = (remote.patches || []).length;
-  S = normalize(remote); S.cfg = cfg;
-  cfg.baseRev = rev; cfg.remoteRev = rev; cfg.userDirty = false; cfg.keepPrevious = false;
-  cfg.dirty = (S.patches || []).length !== parches;   // si se aplicaron actualizaciones de Claude, hay que subirlas
-  cfg.lastEventTs = '';                                // vuelve a pedir los eventos; los ya vistos se ignoran
+  S = CORE.adoptarRemoto(S, remote, rev);
   persistLocal();
 }
 // Hay cambios del usuario en este equipo y el Drive también cambió: él elige. Lo que no elige queda como copia.
@@ -1004,8 +995,8 @@ async function resolverConflicto(remote, rev) {
     `Aceptar = conservar los de ESTE equipo.\nCancelar = usar los del Drive.\n\nLos que no elijas quedan guardados como copia de conflicto en el Drive (carpeta finanzas-conflictos).`);
   if (local) { S.cfg.baseRev = rev; S.cfg.dirty = true; S.cfg.keepPrevious = true; persistLocal(); return; }
   const mio = estadoParaSubir();
-  try { localStorage.setItem('samuel_finanzas_conflicto', JSON.stringify({guardado: new Date().toISOString(), state: mio})); } catch (e) {}
-  const r = await postConector({token: S.cfg.token, action:'conflicto', device: S.cfg.device, motivo:'descartado-en-este-equipo', pushId: nuevoPushId(), state: mio});
+  try { CORE.guardarCopiaConflicto(mio); } catch (e) {}
+  const r = await conector().guardarConflicto({device: S.cfg.device, motivo:'descartado-en-este-equipo', pushId: nuevoPushId(), state: mio});
   if (r && r.error) throw new Error('No se pudo guardar la copia de conflicto: ' + r.error);   // no se adopta: lo de aquí se conserva
   adoptar(remote, rev);
 }
@@ -1018,21 +1009,8 @@ function schedulePush() {
   pushTimer = setTimeout(() => { if (!syncing) pushNow(false).then(renderSyncBar); }, 3000);
 }
 function nuevoPushId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-// POST al conector. Devuelve la respuesta, o null si no se pudo leer (p. ej. el navegador no deja leerla por CORS).
-async function postConector(body) {
-  let r;
-  try { r = await fetch(S.cfg.feedUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(body)}); }
-  catch (e) { return null; }
-  try { return await r.json(); } catch (e) { return null; }
-}
-// Plan B: si la respuesta del POST no se pudo leer, se confirma con un GET de la versión (busca el pushId).
-async function confirmarPush(pushId) {
-  const v = await feedGet({action:'rev'});
-  if (v.error) throw new Error(v.error);
-  const p = (v.pushes || []).find(x => x.pushId === pushId);
-  if (!p) throw new Error('el Drive no confirmó la subida');
-  return p;
-}
+// Plan B: si la respuesta del POST no se pudo leer (p. ej. por CORS), se confirma con un GET de la versión.
+function confirmarPush(pushId) { return conector().confirmarSubida(pushId); }
 async function pushNow(desdeSync, intento) {
   const c = S.cfg;
   if (!c.feedUrl || !c.token || !pulled || pushing || !c.dirty || c.baseRev == null) return;
@@ -1040,7 +1018,7 @@ async function pushNow(desdeSync, intento) {
   pushing = true;
   const seq = c.editSeq, pushId = nuevoPushId();
   try {
-    let res = await postConector({token: c.token, baseRev: c.baseRev, device: c.device, pushId, keepPrevious: !!c.keepPrevious, state: estadoParaSubir()});
+    let res = await conector().subir({baseRev: c.baseRev, device: c.device, pushId, keepPrevious: c.keepPrevious, state: estadoParaSubir()});
     if (!res) res = await confirmarPush(pushId);
     if (res.error) throw new Error(res.error);
     if (res.conflict) {

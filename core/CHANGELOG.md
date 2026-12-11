@@ -14,3 +14,5 @@ Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el
 - Estado: `estadoInicial`, `estadoVacio`, `esVersionAnterior`, `normalizar`, `migrar`, `estadoParaSubir`; `crearCore({almacen, ahora, nuevoId})` con `cargar` (→ `{estado, versionAnterior}`), `guardarLocal`, `marcarEditado`, `marcarCambio`.
 - Cálculos (puros): `plataformaDe` (`trii`/`bc`/`nu`), `esReservado`, `reservadoTotal`, `totalInstrumentos`, `prestamoCapital`, `patrimonioLiquido`, `patrimonioTotal`, `totalPlataforma`, `histVigente`, `ultimoHist`, `instrumentosActivos`, `instrumentosCerrados`, `gananciaDe`, `ultimaActualizacionClaude`.
 - Nuevas (la página del celular no las usa): `puntosHistorial(estado)` y `validar(estado)`.
+- Presupuesto (puras): `basePresupuesto`, `copiarPresupuesto`, `mesesConPresupuesto`, `presupuestoDe`, `presupuestoReferencia`, `gastosDelMes`, `realCat`, `pagoFijo`, `totalesPlan`, `feMensual`, `rubroAporteTrii`.
+- `crearCore` agrega `registrarMovFE`, `aplicarEnlace`, `asegurarPresupuesto`, `pagarFijo`, `quitarGasto`, `registrarMovimiento`, `cierreDeMes` y `aplicarEventos` (reglas de hoy, sin cambios), y la opción `alPagarEnDolares`.

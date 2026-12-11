@@ -654,12 +654,7 @@ function loadState() {
 }
 function normalize(s) { return FC.normalizar(s, new Date()); }
 // Al abrir la app en un mes nuevo: el mes en curso pasa a ser el nuevo y, si no tiene presupuesto, se crea copiando el último.
-function autoRollover() {
-  let changed = false;
-  if (S.month !== nowMonth()) { S.month = nowMonth(); changed = true; }
-  if (!S.presupuestos[S.month]) { asegurarPresupuesto(S.month); changed = true; }
-  if (changed) save();
-}
+function autoRollover() { if (CORE.cierreDeMes(S)) save(); }
 
 var S = null;   // se carga en INIT, después de definir todo lo que usa la migración
 
@@ -787,9 +782,7 @@ function entregarPrestamo() {
 
 const MOV_LABELS = {trii_deposito:'Depósito en Trii', trii_compra:'Compra en Trii', trii_venta:'Venta en Trii', nu_cdt_apertura:'CDT Nu abierto', nu_cdt_vencimiento:'CDT Nu vencido', bc_ingreso:'Ingreso Bancolombia', bc_egreso:'Egreso Bancolombia', traslado:'Traslado', prestamo:'Préstamo entregado'};
 function movLabel(t) { return MOV_LABELS[t] || t; }
-function logMov(m) {
-  S.movimientos.unshift({id: m.id || 'm' + Date.now(), ts: m.ts || new Date().toISOString(), ...m});   // sin tope: es el historial
-}
+function logMov(m) { CORE.registrarMovimiento(S, m); }
 
 // ─── SNAPSHOT ─────────────────────────────────────────────────────────────
 function pushHistorial(fuente) {
@@ -1078,34 +1071,8 @@ async function pushNow(desdeSync, intento) {
 // Devuelve cuántos eventos eran nuevos (si hay alguno, el estado cambió y hay que guardarlo).
 // Un evento ya aplicado se reconoce por las DOS fuentes: eventosVistos y los movimientos guardados. Así, si la app
 // vieja del celular recorta una de las dos listas (100 movimientos / 600 vistos), la otra evita aplicarlo dos veces.
-function rubroAporteTrii(b) {
-  const deTrii = x => { if (!x.link || !x.link.startsWith('inst:')) return false; const i = S.instrumentos.find(n => n.id === x.link.slice(5)); return !!i && (i.plataforma || '').startsWith('Trii'); };
-  return b.cats.find(x => x.fijo && deTrii(x)) || b.cats.find(x => x.fijo && x.id === 'inv_trii') || null;
-}
-function applyEvents(events) {
-  const seen = new Set(S.eventosVistos);
-  S.movimientos.forEach(m => { if (m.id) seen.add(m.id); });
-  let nuevos = 0;
-  events.sort((a, b) => a.ts < b.ts ? -1 : 1).forEach(ev => {
-    if (seen.has(ev.id)) return;
-    seen.add(ev.id); nuevos++;
-    const mes = (ev.fecha || '').slice(0, 7);
-    const b = presupuestoDe(mes);
-    let auto = false;
-    if (b && ev.tipo === 'trii_deposito' && ev.monto) {
-      const c = rubroAporteTrii(b);
-      if (c && !pagoFijo(mes, c.id) && ev.monto >= c.plan) { pagarFijo(mes, c.id, {auto: ev.id}); auto = true; }
-    }
-    if (b && ev.tipo === 'bc_ingreso' && ev.monto) {
-      const i = b.ingresos.find(x => !x.recibido && Math.abs(x.valor - ev.monto) < 1);
-      if (i) { i.recibido = true; i.autoEv = ev.id; auto = true; }
-    }
-    logMov({id: ev.id, ts: ev.ts, tipo: ev.tipo, monto: ev.monto, detalle: ev.detalle, fecha: ev.fecha, auto});
-    if (!S.cfg.lastEventTs || ev.ts > S.cfg.lastEventTs) S.cfg.lastEventTs = ev.ts;
-  });
-  S.eventosVistos = Array.from(seen);   // sin tope (son solo ids)
-  return nuevos;
-}
+function rubroAporteTrii(b) { return FC.rubroAporteTrii(S, b); }
+function applyEvents(events) { return CORE.aplicarEventos(S, events); }
 
 // ═══ PRESUPUESTO Y CONTROL · MIS GASTOS (v7) ═══════════════════════════════
 // Modelo:
@@ -1132,93 +1099,26 @@ function monthAdd(m, k) { return FC.sumarMeses(m, k); }
 function monthLabel(m) { return FC.nombreMes(m); }
 function usdPlan(usd, trm) { trm = trm || (S && S.trm); return FC.usdAPesos(usd, trm); }
 
-// Plantilla base genérica (todo en $0). Solo se usa si no hay ningún presupuesto: los reales llegan del Drive.
-function basePresupuesto(m, trm) {
-  const c = (id, emoji, name, grupo, extra) => Object.assign({id, emoji, name, grupo, plan: 0, fijo:false, link:null}, extra || {});
-  return {
-    ingresos: [],
-    cats: [
-      c('vivienda','🏠','Vivienda y servicios','nec',{fijo:true}),
-      c('suscripciones','☁️','Suscripciones','nec',{fijo:true}),
-      c('transporte','🚗','Transporte','nec',{fijo:true}),
-      c('efectivo','💵','Efectivo para consumo','gus',{fijo:true}),
-      c('comida','🍔','Comida y domicilios','gus'),
-      c('diversion','🎉','Salidas y diversión','gus'),
-      c('otro','📦','Otros','gus'),
-      c('fe','🛟','Fondo de emergencia','aho',{fijo:true, link:'fe'}),
-      c('inversion','📈','Inversión','aho',{fijo:true}),
-    ],
-  };
-}
-// planNormal: valor de los meses normales; excepciones: valor fijo para meses puntuales (p. ej. un rubro en $0 un mes).
-function copiarPresupuesto(b, destMes) {
-  const c = JSON.parse(JSON.stringify(b));
-  c.ingresos.forEach(i => { i.recibido = false; delete i.autoEv; });
-  if (destMes) c.cats.forEach(x => {
-    if (x.excepciones && x.excepciones[destMes] != null) x.plan = x.excepciones[destMes];
-    else if (x.planNormal != null) x.plan = x.planNormal;
-  });
-  return c;
-}
-function mesesConPresupuesto() { return Object.keys(S.presupuestos || {}).sort(); }
-function presupuestoDe(m) { return S.presupuestos[m] || null; }
-// El último presupuesto anterior a m (o el más reciente si no hay anteriores).
-function presupuestoReferencia(m) {
-  const ks = mesesConPresupuesto();
-  const prev = ks.filter(k => k < m);
-  const k = prev.length ? prev[prev.length - 1] : ks[ks.length - 1];
-  return k ? {mes:k, b:S.presupuestos[k]} : null;
-}
-function asegurarPresupuesto(m) {
-  if (!S.presupuestos[m]) { const r = presupuestoReferencia(m); S.presupuestos[m] = r ? copiarPresupuesto(r.b, m) : basePresupuesto(m); }
-  return S.presupuestos[m];
-}
+// El modelo del presupuesto y sus reglas viven en el core; aquí solo se les pasa el estado de este equipo.
+function basePresupuesto(m) { return FC.basePresupuesto(m); }
+function copiarPresupuesto(b, destMes) { return FC.copiarPresupuesto(b, destMes); }
+function mesesConPresupuesto() { return FC.mesesConPresupuesto(S); }
+function presupuestoDe(m) { return FC.presupuestoDe(S, m); }
+function presupuestoReferencia(m) { return FC.presupuestoReferencia(S, m); }
+function asegurarPresupuesto(m) { return CORE.asegurarPresupuesto(S, m); }
 
 // ─── Totales ───
-function gastosDelMes(m) { return S.gastosLog.filter(g => (g.fecha || '').slice(0, 7) === m); }
-function realCat(m, cid) { return sumBy(gastosDelMes(m).filter(g => g.cat === cid), g => g.valor); }
-function pagoFijo(m, cid) { return S.gastosLog.find(g => g.origen === 'fijo' && g.cat === cid && (g.fecha || '').slice(0, 7) === m); }
-function totalesPlan(b) {
-  const ing = sumBy(b.ingresos, r => r.valor), g = {nec:0, gus:0, aho:0};
-  b.cats.forEach(c => g[c.grupo] += (+c.plan || 0));
-  return {ing, plan: g.nec + g.gus + g.aho, g};
-}
-function feMensual() { const b = presupuestoDe(S.month); const c = b && b.cats.find(x => x.link === 'fe'); return c && c.plan > 0 ? c.plan : 0; }
+function gastosDelMes(m) { return FC.gastosDelMes(S, m); }
+function realCat(m, cid) { return FC.realCat(S, m, cid); }
+function pagoFijo(m, cid) { return FC.pagoFijo(S, m, cid); }
+function totalesPlan(b) { return FC.totalesPlan(b); }
+function feMensual() { return FC.feMensual(S); }
 
 // ─── Efectos de los pagos fijos sobre fondo de emergencia e instrumentos ───
-function aplicarEnlace(link, valor, fecha, desc) {
-  if (!link) return;
-  if (link === 'fe') {
-    S.fe.actual += valor; S.fe.lastUpdate = todayISO();
-    if (typeof registrarMovFE === 'function') registrarMovFE(valor > 0 ? 'aporte' : 'anulacion', valor, fecha, desc);
-  } else if (link.startsWith('inst:')) {
-    const ins = S.instrumentos.find(i => i.id === link.slice(5));
-    if (ins) { ins.valorActual += valor; ins.aportesPeriodo += valor; if (typeof registrarMovInst === 'function') registrarMovInst(ins.id, valor, fecha, desc); }
-  }
-}
-function pagarFijo(m, cid, opts) {
-  const b = presupuestoDe(m); const c = b && b.cats.find(x => x.id === cid);
-  if (!c || pagoFijo(m, cid)) return null;
-  const fecha = m === nowMonth() ? todayISO() : (m < nowMonth() ? m + '-28' : m + '-01');
-  const g = {id: nid(), fecha, cat: cid, valor: c.usd ? usdPlan(c.usd) : c.plan, desc: 'Pago fijo del mes', origen:'fijo'};
-  if (opts && opts.auto) { g.auto = true; g.desc = 'Marcado solo por el conector'; }
-  S.gastosLog.push(g);
-  aplicarEnlace(c.link, g.valor, fecha, c.name + ' · ' + monthLabel(m));
-  if (c.usd) actualizarTRMGasto(g, c);
-  return g;
-}
-function quitarGasto(gid) {
-  const i = S.gastosLog.findIndex(x => x.id === gid);
-  if (i < 0) return null;
-  const g = S.gastosLog[i];
-  S.gastosLog.splice(i, 1);
-  if (g.origen === 'fijo') {
-    const b = presupuestoDe((g.fecha || '').slice(0, 7));
-    const c = b && b.cats.find(x => x.id === g.cat);
-    if (c) aplicarEnlace(c.link, -g.valor, todayISO(), 'Se desmarcó ' + c.name);
-  }
-  return {g, i};
-}
+function aplicarEnlace(link, valor, fecha, desc) { CORE.aplicarEnlace(S, link, valor, fecha, desc); }
+function pagarFijo(m, cid, opts) { return CORE.pagarFijo(S, m, cid, opts); }   // en dólares: el core llama a actualizarTRMGasto
+function quitarGasto(gid) { return CORE.quitarGasto(S, gid); }
+// Pide la TRM del día y corrige el valor del pago en dólares (sin internet queda el valor de referencia).
 async function actualizarTRMGasto(g, c) {
   try {
     const res = await fetch('https://www.datos.gov.co/resource/32sa-8pi3.json?$order=vigenciahasta%20DESC&$limit=1');
@@ -1532,9 +1432,7 @@ function initGastosEventos() {
 //  'aporte' = aporte mensual marcado en el presupuesto (suma)   'anulacion' = se desmarcó un aporte (resta)
 //  'uso'    = dinero que sacaste del fondo (resta)               'ajuste' = actualización del saldo con lo que muestra Nu (rendimientos u otras diferencias)
 const FE_TIPOS = {anulado:{t:'Actualización anulada', ic:'↩️'}, saldo:{t:'Saldo de captura', ic:'📸'}, aporte:{t:'Aporte', ic:'➕'}, anulacion:{t:'Aporte desmarcado', ic:'↩️'}, uso:{t:'Uso del fondo', ic:'➖'}, ajuste:{t:'Saldo actualizado', ic:'🔄'}};
-function registrarMovFE(tipo, monto, fecha, nota) {
-  S.feMovs.push({id: nid(), fecha: fecha || todayISO(), tipo, monto, saldo: S.fe.actual, nota: nota || ''});
-}
+function registrarMovFE(tipo, monto, fecha, nota) { CORE.registrarMovFE(S, tipo, monto, fecha, nota); }
 function renderFE() {
   const fe = S.fe, meta = fe.meta || 0, falta = Math.max(0, meta - fe.actual), apM = feMensual();
   const meses = falta > 0 ? Math.ceil(falta / apM) : 0;
@@ -1942,7 +1840,7 @@ function falloDeCarga() {
 function iniciarApp(nucleo) {
   if (!nucleo || !coreCompatible(nucleo.VERSION_CORE)) { falloDeCarga(); return; }
   window.FC = nucleo;
-  CORE = FC.crearCore({almacen: almacenLocal, ahora: () => new Date(), nuevoId: () => nid()});
+  CORE = FC.crearCore({almacen: almacenLocal, ahora: () => new Date(), nuevoId: () => nid(), alPagarEnDolares: (g, c) => actualizarTRMGasto(g, c)});
   S = loadState();
   if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(()=>{}); }
   asegurarDevice();

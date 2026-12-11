@@ -220,13 +220,164 @@ export function validar(st) {
   return e;
 }
 
+// ─── Presupuesto (puras) ─────────────────────────────────────────────────
+// Modelo:
+//  presupuestos['AAAA-MM'] = {ingresos:[{id,name,valor,recibido,autoEv}], cats:[{id,emoji,name,grupo,plan,fijo,link,usd,planNormal,excepciones}]}
+//  gastosLog = [{id, fecha:'AAAA-MM-DD', cat, valor, desc, origen:'manual'|'fijo'|'migrado', auto?}]
+//  Un rubro "fijo" se marca pagado creando un gasto con origen 'fijo' en ese mes. Si el rubro tiene enlace
+//  (fe → fondo de emergencia; inst:<id> → instrumento), el pago suma al saldo y deshacerlo lo resta.
+const sumar = (a, f) => a.reduce((t, x) => t + (+f(x) || 0), 0);
+// Plantilla base genérica (todo en $0). Solo se usa si no hay ningún presupuesto: los reales llegan del Drive.
+export function basePresupuesto() {
+  const c = (id, emoji, name, grupo, extra) => Object.assign({id, emoji, name, grupo, plan: 0, fijo:false, link:null}, extra || {});
+  return {
+    ingresos: [],
+    cats: [
+      c('vivienda','🏠','Vivienda y servicios','nec',{fijo:true}),
+      c('suscripciones','☁️','Suscripciones','nec',{fijo:true}),
+      c('transporte','🚗','Transporte','nec',{fijo:true}),
+      c('efectivo','💵','Efectivo para consumo','gus',{fijo:true}),
+      c('comida','🍔','Comida y domicilios','gus'),
+      c('diversion','🎉','Salidas y diversión','gus'),
+      c('otro','📦','Otros','gus'),
+      c('fe','🛟','Fondo de emergencia','aho',{fijo:true, link:'fe'}),
+      c('inversion','📈','Inversión','aho',{fijo:true}),
+    ],
+  };
+}
+// Copia de un presupuesto para otro mes: ingresos sin recibir; cada rubro a su valor normal (planNormal) salvo las
+// excepciones de ese mes (excepciones['AAAA-MM']).
+export function copiarPresupuesto(b, destMes) {
+  const c = copia(b);
+  c.ingresos.forEach(i => { i.recibido = false; delete i.autoEv; });
+  if (destMes) c.cats.forEach(x => {
+    if (x.excepciones && x.excepciones[destMes] != null) x.plan = x.excepciones[destMes];
+    else if (x.planNormal != null) x.plan = x.planNormal;
+  });
+  return c;
+}
+export function mesesConPresupuesto(st) { return Object.keys(st.presupuestos || {}).sort(); }
+export function presupuestoDe(st, m) { return st.presupuestos[m] || null; }
+// El último presupuesto anterior a m (o el más reciente si no hay anteriores): {mes, b} o null.
+export function presupuestoReferencia(st, m) {
+  const ks = mesesConPresupuesto(st);
+  const prev = ks.filter(k => k < m);
+  const k = prev.length ? prev[prev.length - 1] : ks[ks.length - 1];
+  return k ? {mes:k, b:st.presupuestos[k]} : null;
+}
+export function gastosDelMes(st, m) { return st.gastosLog.filter(g => (g.fecha || '').slice(0, 7) === m); }
+export function realCat(st, m, cid) { return sumar(gastosDelMes(st, m).filter(g => g.cat === cid), g => g.valor); }
+// El gasto que marca pagado un rubro fijo en el mes, o undefined.
+export function pagoFijo(st, m, cid) { return st.gastosLog.find(g => g.origen === 'fijo' && g.cat === cid && (g.fecha || '').slice(0, 7) === m); }
+export function totalesPlan(b) {
+  const ing = sumar(b.ingresos, r => r.valor), g = {nec:0, gus:0, aho:0};
+  b.cats.forEach(c => g[c.grupo] += (+c.plan || 0));
+  return {ing, plan: g.nec + g.gus + g.aho, g};
+}
+// Aporte mensual al fondo de emergencia según el presupuesto del mes en curso (st.month).
+export function feMensual(st) { const b = presupuestoDe(st, st.month); const c = b && b.cats.find(x => x.link === 'fe'); return c && c.plan > 0 ? c.plan : 0; }
+// Rubro fijo del aporte a Trii en un presupuesto: el enlazado a un instrumento de Trii o, si no hay, el de id inv_trii.
+export function rubroAporteTrii(st, b) {
+  const deTrii = x => { if (!x.link || !x.link.startsWith('inst:')) return false; const i = st.instrumentos.find(n => n.id === x.link.slice(5)); return !!i && (i.plataforma || '').startsWith('Trii'); };
+  return b.cats.find(x => x.fijo && deTrii(x)) || b.cats.find(x => x.fijo && x.id === 'inv_trii') || null;
+}
+
 // ─── Operaciones que necesitan almacén, hora o ids ───────────────────────
 // almacen: {leer(nombre) → texto|null, escribir(nombre, texto)} con nombres 'estado', 'previo' y 'conflicto'.
 // ahora: () → Date. nuevoId: () → texto único (el mismo generador que usa quien llama, para no repetir ids).
 // Nada aquí escribe por su cuenta: solo cargar() (copia de una versión anterior, como siempre) y guardarLocal().
-export function crearCore({ almacen, ahora, nuevoId } = {}) {
+// alPagarEnDolares(gasto, rubro): opcional; se llama al marcar pagado un rubro en dólares (la página pide la TRM del día).
+export function crearCore({ almacen, ahora, nuevoId, alPagarEnDolares } = {}) {
   ahora = ahora || (() => { throw new Error('crearCore: falta ahora'); });
+  let contador = 0;
+  nuevoId = nuevoId || (() => 'i' + (ahora().getTime() + contador++).toString(36));
+  const hoy = () => fechaISO(ahora()), mesActual = () => mesDe(ahora());
+
+  function registrarMovFE(st, tipo, monto, fecha, nota) {
+    st.feMovs.push({id: nuevoId(), fecha: fecha || hoy(), tipo, monto, saldo: st.fe.actual, nota: nota || ''});
+  }
+  // Efecto de un pago fijo (o de deshacerlo, con valor negativo) sobre el fondo de emergencia o un instrumento.
+  function aplicarEnlace(st, link, valor, fecha, desc) {
+    if (!link) return;
+    if (link === 'fe') {
+      st.fe.actual += valor; st.fe.lastUpdate = hoy();
+      registrarMovFE(st, valor > 0 ? 'aporte' : 'anulacion', valor, fecha, desc);
+    } else if (link.startsWith('inst:')) {
+      const ins = st.instrumentos.find(i => i.id === link.slice(5));
+      if (ins) { ins.valorActual += valor; ins.aportesPeriodo += valor; }
+    }
+  }
+  function asegurarPresupuesto(st, m) {
+    if (!st.presupuestos[m]) { const r = presupuestoReferencia(st, m); st.presupuestos[m] = r ? copiarPresupuesto(r.b, m) : basePresupuesto(m); }
+    return st.presupuestos[m];
+  }
+  // Marca pagado un rubro fijo del mes m. Devuelve el gasto creado, o null si no existe o ya estaba pagado.
+  function pagarFijo(st, m, cid, opts) {
+    const b = presupuestoDe(st, m); const c = b && b.cats.find(x => x.id === cid);
+    if (!c || pagoFijo(st, m, cid)) return null;
+    const fecha = m === mesActual() ? hoy() : (m < mesActual() ? m + '-28' : m + '-01');
+    const g = {id: nuevoId(), fecha, cat: cid, valor: c.usd ? usdAPesos(c.usd, st.trm) : c.plan, desc: 'Pago fijo del mes', origen:'fijo'};
+    if (opts && opts.auto) { g.auto = true; g.desc = 'Marcado solo por el conector'; }
+    st.gastosLog.push(g);
+    aplicarEnlace(st, c.link, g.valor, fecha, c.name + ' · ' + nombreMes(m));
+    if (c.usd && alPagarEnDolares) alPagarEnDolares(g, c);
+    return g;
+  }
+  // Borra un gasto; si era un pago fijo, deshace su efecto en el saldo enlazado. Devuelve {g, i} o null.
+  function quitarGasto(st, gid) {
+    const i = st.gastosLog.findIndex(x => x.id === gid);
+    if (i < 0) return null;
+    const g = st.gastosLog[i];
+    st.gastosLog.splice(i, 1);
+    if (g.origen === 'fijo') {
+      const b = presupuestoDe(st, (g.fecha || '').slice(0, 7));
+      const c = b && b.cats.find(x => x.id === g.cat);
+      if (c) aplicarEnlace(st, c.link, -g.valor, hoy(), 'Se desmarcó ' + c.name);
+    }
+    return {g, i};
+  }
+  function registrarMovimiento(st, m) {
+    st.movimientos.unshift({id: m.id || 'm' + ahora().getTime(), ts: m.ts || ahora().toISOString(), ...m});   // sin tope: es el historial
+  }
   return {
+    registrarMovFE, aplicarEnlace, asegurarPresupuesto, pagarFijo, quitarGasto, registrarMovimiento,
+    // Al abrir en un mes nuevo: el mes en curso pasa a ser el nuevo y, si no tiene presupuesto, se crea copiando el
+    // último. Devuelve true si cambió algo (quien llama decide guardar).
+    cierreDeMes(st) {
+      let changed = false;
+      if (st.month !== mesActual()) { st.month = mesActual(); changed = true; }
+      if (!st.presupuestos[st.month]) { asegurarPresupuesto(st, st.month); changed = true; }
+      return changed;
+    },
+    // Reglas automáticas con los eventos del correo (solo para eventos de meses con presupuesto):
+    //  - Depósito en Trii >= aporte planeado → marca pagado el aporte a Trii de ese mes.
+    //  - Ingreso en Bancolombia con monto igual a un ingreso pendiente → lo marca recibido.
+    // Un evento ya aplicado se reconoce por las DOS fuentes: eventosVistos y los movimientos guardados (si una app
+    // vieja recorta una de las dos listas, la otra evita aplicarlo dos veces). Devuelve cuántos eventos eran nuevos.
+    aplicarEventos(st, events) {
+      const seen = new Set(st.eventosVistos);
+      st.movimientos.forEach(m => { if (m.id) seen.add(m.id); });
+      let nuevos = 0;
+      events.slice().sort((a, b) => a.ts < b.ts ? -1 : 1).forEach(ev => {
+        if (seen.has(ev.id)) return;
+        seen.add(ev.id); nuevos++;
+        const mes = (ev.fecha || '').slice(0, 7);
+        const b = presupuestoDe(st, mes);
+        let auto = false;
+        if (b && ev.tipo === 'trii_deposito' && ev.monto) {
+          const c = rubroAporteTrii(st, b);
+          if (c && !pagoFijo(st, mes, c.id) && ev.monto >= c.plan) { pagarFijo(st, mes, c.id, {auto: ev.id}); auto = true; }
+        }
+        if (b && ev.tipo === 'bc_ingreso' && ev.monto) {
+          const i = b.ingresos.find(x => !x.recibido && Math.abs(x.valor - ev.monto) < 1);
+          if (i) { i.recibido = true; i.autoEv = ev.id; auto = true; }
+        }
+        registrarMovimiento(st, {id: ev.id, ts: ev.ts, tipo: ev.tipo, monto: ev.monto, detalle: ev.detalle, fecha: ev.fecha, auto});
+        if (!st.cfg.lastEventTs || ev.ts > st.cfg.lastEventTs) st.cfg.lastEventTs = ev.ts;
+      });
+      st.eventosVistos = Array.from(seen);   // sin tope (son solo ids)
+      return nuevos;
+    },
     // Lee el estado guardado. Si es de una versión anterior, lo guarda intacto como 'previo' y devuelve uno vacío.
     cargar() {
       let guardado = null;

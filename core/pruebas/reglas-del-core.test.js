@@ -33,6 +33,10 @@ test('lo exportado es estable (la interfaz solo crece)', () => {
   const minimo = ['VERSION_CORE', 'VERSION_ESTADO', 'NOMBRES_MES', 'TRM_RESPALDO', 'mesDe', 'fechaISO', 'diasEntre', 'sumarMeses', 'nombreMes', 'leerNumeroCOP', 'usdAPesos',
     'estadoInicial', 'estadoVacio', 'esVersionAnterior', 'normalizar', 'migrar', 'estadoParaSubir', 'crearCore',
     'plataformaDe', 'esReservado', 'reservadoTotal', 'totalInstrumentos', 'prestamoCapital', 'patrimonioLiquido', 'patrimonioTotal', 'totalPlataforma',
-    'histVigente', 'ultimoHist', 'instrumentosActivos', 'instrumentosCerrados', 'gananciaDe', 'ultimaActualizacionClaude', 'puntosHistorial', 'validar'];
+    'histVigente', 'ultimoHist', 'instrumentosActivos', 'instrumentosCerrados', 'gananciaDe', 'ultimaActualizacionClaude', 'puntosHistorial', 'validar',
+    'basePresupuesto', 'copiarPresupuesto', 'mesesConPresupuesto', 'presupuestoDe', 'presupuestoReferencia', 'gastosDelMes', 'realCat', 'pagoFijo', 'totalesPlan', 'feMensual', 'rubroAporteTrii'];
   for (const k of minimo) assert.ok(k in C, 'falta ' + k);
+  const core = C.crearCore({almacen: {leer: () => null, escribir: () => {}}, ahora: () => new Date(0)});
+  for (const k of ['cargar', 'guardarLocal', 'marcarEditado', 'marcarCambio', 'registrarMovFE', 'aplicarEnlace', 'asegurarPresupuesto', 'pagarFijo', 'quitarGasto', 'registrarMovimiento', 'cierreDeMes', 'aplicarEventos'])
+    assert.equal(typeof core[k], 'function', 'crearCore: falta ' + k);
 });

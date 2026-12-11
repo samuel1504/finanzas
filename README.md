@@ -1,6 +1,6 @@
 # Mis Finanzas
 
-App personal (un solo `index.html`, sin dependencias) + conector de Gmail (`apps-script/Code.gs`).
+App personal (`index.html` + su lógica en `core/finanzas-core.js`, sin dependencias ni build) + conector de Gmail (`apps-script/Code.gs`).
 
 El repo es público: **no contiene datos**. Los saldos, ingresos y planes viven en el Drive del usuario y llegan a la app por el conector, con token. Las pruebas usan datos ficticios.
 
@@ -22,6 +22,15 @@ Los saldos de Trii, Bancolombia y Nu llegan solo en PDFs protegidos con contrase
 3. *Implementar* → *Nueva implementación* → tipo *Aplicación web* → ejecutar como **tú**, acceso **Cualquier usuario** → copia la URL que termina en `/exec`.
 4. En la app: *Inicio → Conector* (en la barra del conector) → pega la URL y el token.
 
+## El core (`core/`, desde la etapa 3.1)
+
+La lógica de la app (estado, cálculos, presupuesto, reglas de los eventos, parches de Claude, decisión de sincronización y cliente del conector) vive en `core/finanzas-core.js`, un módulo JavaScript estándar sin pantalla que corre igual en el navegador y en Node. `index.html` solo dibuja, pregunta y decide cuándo guardar y subir.
+
+- `index.html` lo carga como módulo con `?v=<versión>` (así la caché del celular no mezcla versiones). Si no carga (sin señal), la app muestra un aviso y **no guarda ni sube nada**.
+- Por ser un módulo, la app se abre por `http(s)://` (GitHub Pages o un servidor local), no con doble clic sobre el archivo.
+- La app personal del PC usa una copia fijada de la carpeta `core/` completa (código, pruebas, `CHANGELOG.md`).
+- Reglas del core: no usa nada del navegador; la hora, el almacenamiento y la red se le pasan; no guarda ni sube por su cuenta; sin datos personales; la interfaz solo crece (ver `core/CHANGELOG.md`).
+
 ## Pruebas
 
 Desde la carpeta del repo (Windows, macOS o Linux):
@@ -30,7 +39,8 @@ Desde la carpeta del repo (Windows, macOS o Linux):
 - `node apps-script/sync.test.js` prueba el respaldo con versiones del conector (Drive simulado, `apps-script/gas-mock.js`).
 - `node tools/enviar-parche.test.js` prueba la herramienta de parches (vista previa, confirmación y que nunca muestre el token ni la URL).
 - `node tools/revisar-datos.test.js` prueba el guardia de datos.
-- `python app.test.py` prueba la app de punta a punta en un Chromium sin ventana. Levanta `apps-script/fake-server.js`, que corre el `Code.gs` real con un Drive en memoria. Parte del estado ficticio `tests/fixtures/estado-ficticio.json`: las pruebas no usan datos reales.
+- `node --test core/pruebas/` prueba el core con un estado ficticio propio (`core/pruebas/estado-ficticio.json`) y fecha fija.
+- `python app.test.py` prueba la app de punta a punta en un Chromium sin ventana, abierta por un servidor local. Levanta `apps-script/fake-server.js`, que corre el `Code.gs` real con un Drive en memoria. Parte del estado ficticio `tests/fixtures/estado-ficticio.json`: las pruebas no usan datos reales. Con `--webkit` corre lo mismo en el motor de Safari con la pantalla de un iPhone.
 
 ## Respaldo con versiones (desde la etapa 2.1)
 
@@ -65,6 +75,7 @@ Instalar Playwright una sola vez (queda en `.venv`, fuera de git):
 ```
 python -m venv .venv
 .venv\Scripts\python -m pip install playwright        # macOS/Linux: .venv/bin/python
-.venv\Scripts\python -m playwright install chromium
+.venv\Scripts\python -m playwright install chromium webkit
 .venv\Scripts\python app.test.py
+.venv\Scripts\python app.test.py --webkit
 ```

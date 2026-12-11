@@ -6,6 +6,8 @@ if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')   # la consola de Windows no siempre usa UTF-8
 
 ROOT = Path(__file__).resolve().parent
+# Motor: Chromium por omisión; con --webkit, el motor de Safari con la pantalla y el agente de un iPhone.
+WEBKIT = '--webkit' in sys.argv
 
 # La app se abre por http (como en GitHub Pages), no como archivo: los navegadores no cargan módulos (core/) desde file://.
 class _Estatico(http.server.SimpleHTTPRequestHandler):
@@ -48,12 +50,14 @@ def con_estado(estado):   # script que deja un estado en el equipo antes de abri
 LIMPIO = object()   # equipo sin nada guardado
 
 with sync_playwright() as p:
-    b = p.chromium.launch()
+    b = (p.webkit if WEBKIT else p.chromium).launch()
+    DISP = p.devices['iPhone 13'] if WEBKIT else {'viewport': {'width': 390, 'height': 844}}
+    print('Motor:', 'WebKit (iPhone 13)' if WEBKIT else 'Chromium')
     def newpage(date=None, init=None):
         # Por defecto el equipo arranca con el estado ficticio; init reemplaza eso; init=LIMPIO deja el equipo vacío.
         if init is None: init = con_estado(FICTICIO)
         elif init is LIMPIO: init = None
-        ctx = b.new_context(viewport={'width':390,'height':844})
+        ctx = b.new_context(**DISP)
         pg = ctx.new_page()
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
@@ -296,7 +300,11 @@ with sync_playwright() as p:
     pC, eC = newpage('2027-01-03T09:00:00-05:00', init=con_estado(stC))
     dC = dialogos(pC); pC.goto(URL)
     pC.wait_for_function("S.cfg.lastSync && !S.cfg.dirty")
-    d = srv('/__dump')
+    # "sin pendientes" también se cumple un instante entre tomar el Drive y subir enero: se espera (máx. 5 s) a que llegue
+    for _ in range(50):
+        d = srv('/__dump')
+        if '2027-01' in d['state']['state'].get('presupuestos', {}): break
+        pC.wait_for_timeout(100)
     check(not dC and 'A1' in descs(d['state']['state']) and '2027-01' in d['state']['state']['presupuestos'], 'equipo viejo en enero: conserva A1 del Drive y agrega enero sin preguntar', (dC, descs(d['state']['state'])))
     check(not eC, 'sin errores (equipo viejo)', eC)
 
@@ -334,7 +342,8 @@ with sync_playwright() as p:
     check('Conector OK' not in bar and 'No se pudo subir' in bar and pE.evaluate("S.cfg.dirty"), 'subida fallida: la barra avisa y el cambio queda pendiente', bar)
     srv('/__mode', {'failPost': False}); pE.evaluate("pushNow()"); pE.evaluate("renderSyncBar()")
     check('E2' in descs(srv('/__dump')['state']['state']) and 'Conector OK' in pE.inner_text('#syncBar'), 'al volver la conexión, el cambio pendiente se sube', pE.inner_text('#syncBar'))
-    esperados = ('falla simulada', '500', 'blocked by CORS policy')   # provocados a propósito en 6e y 6f
+    esperados = ('falla simulada', '500', 'blocked by CORS policy',   # provocados a propósito en 6e y 6f (Chromium)
+                 'is not allowed by Access-Control-Allow-Origin', 'due to access control checks')   # lo mismo, en WebKit
     check(not [e for e in eE if not any(x in e for x in esperados)], 'sin errores (confirmación y fallas)', eE)
 
     # ── 7) Etapa 2.2: anti-duplicados, movimientos sin tope, respaldos e importación

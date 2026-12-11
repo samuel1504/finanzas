@@ -1,0 +1,2 @@
+# El core se copia a la app personal y se verifica con una huella: siempre con saltos de línea LF, en cualquier equipo.
+core/** text eol=lf

@@ -110,6 +110,116 @@ export function migrar(s, ahora) {
 // Copia para subir al Drive: sin la URL, el token ni el estado de la sincronización.
 export function estadoParaSubir(st) { const c = copia(st); c.cfg = {}; return c; }
 
+// ─── Cálculos (puros: mismo estado + misma fecha = mismo resultado; no modifican el estado) ──────────
+// Plataforma de un instrumento, con id fijo: 'trii', 'bc' o 'nu' (se deduce del nombre de la plataforma).
+export function plataformaDe(i) { return i.plataforma.startsWith('Trii') ? 'trii' : i.plataforma.startsWith('Bancolombia') ? 'bc' : 'nu'; }
+// Reservado para el préstamo: comprometido mientras el préstamo no se haya entregado.
+export function esReservado(st, i) { return !!i.reservaPrestamo && !(st.prestamo && st.prestamo.entregado); }
+export function reservadoTotal(st) { return st.instrumentos.filter(i => esReservado(st, i)).reduce((s, i) => s + i.valorActual, 0); }
+// Portafolio invertido: excluye lo reservado para el préstamo.
+export function totalInstrumentos(st) { return st.instrumentos.filter(i => !esReservado(st, i)).reduce((s, i) => s + i.valorActual, 0); }
+export function prestamoCapital(st) { return st.prestamo ? st.prestamo.capital : 0; }
+export function patrimonioLiquido(st) { return st.instrumentos.reduce((s, i) => s + i.valorActual, 0) + st.fe.actual; }
+export function patrimonioTotal(st) { return patrimonioLiquido(st) + prestamoCapital(st); }
+export function totalPlataforma(st, g) { return st.instrumentos.filter(i => plataformaDe(i) === g).reduce((s, i) => s + i.valorActual, 0); }
+// Fotos de saldo de un instrumento que siguen vigentes (sin las anuladas), y la última.
+export function histVigente(i) { return (i.hist || []).filter(h => !h.anulado); }
+export function ultimoHist(i) { const h = histVigente(i); return h[h.length - 1]; }
+export function instrumentosActivos(st) { return st.instrumentos.filter(i => i.estado !== 'cerrado' && !(i.cerrar && i.valorActual === 0)); }
+export function instrumentosCerrados(st) { return st.instrumentos.filter(i => i.estado === 'cerrado' || (i.cerrar && i.valorActual === 0)); }
+// Ganancia que reporta la plataforma: {v, pct, fuente} o null.
+export function gananciaDe(i) {
+  if (i.ganancia != null) return {v: i.ganancia, pct: i.pctPlataforma, fuente:'plataforma'};
+  const ult = ultimoHist(i);
+  if (ult && ult.pct != null) { const inv = ult.valor / (1 + ult.pct / 100); return {v: ult.valor - inv, pct: ult.pct, fuente:'plataforma'}; }
+  return null;
+}
+// La última actualización de Claude que sigue vigente: {fecha, detalle} o null. Las anteriores al canal del Drive solo
+// dejaron su id (empieza con la fecha) en patches.
+export function ultimaActualizacionClaude(st) {
+  const l = (st.parchesLog || []).filter(r => !r.anulado && !r.sinAplicar).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+  const u = l[l.length - 1];
+  const previas = (st.patches || []).filter(id => !(st.parchesLog || []).some(r => r.id === id)).map(id => (/^(\d{4}-\d{2}-\d{2})/.exec(id) || [])[1]).filter(Boolean).sort();
+  const f = previas[previas.length - 1];
+  if (u && (!f || u.fecha >= f)) return {fecha: u.fecha, detalle: u.detalle};
+  if (f) return {fecha: f, detalle: 'Actualización anterior al canal del Drive'};
+  return null;
+}
+
+// Puntos para las gráficas del historial, sin depender de la forma interna del estado:
+//   [{fecha, instrumento, valor, tipo, aprox, fuente, plataforma?, cierre?}] ordenados por fecha e instrumento.
+//   tipo 'instrumento': cada foto de saldo vigente (instrumento = su id; plataforma = trii|bc|nu). Al cerrarse, un
+//     punto con valor 0 y cierre: true. aprox = valor estimado (p. ej. snapshot prorrateado).
+//   tipo 'fondo_emergencia': el saldo del fondo después de cada movimiento (el último de cada día).
+//   tipo 'prestamo': el capital vigente del préstamo, en su fecha de actualización o de entrega.
+export function puntosHistorial(st) {
+  const out = [];
+  (st.instrumentos || []).forEach(i => {
+    const hs = histVigente(i).slice().sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+    hs.forEach(h => {
+      const p = {fecha: h.fecha, instrumento: i.id, valor: h.cierre ? 0 : h.valor, tipo: 'instrumento', aprox: !!h.aprox, fuente: h.fuente || '', plataforma: plataformaDe(i)};
+      if (h.cierre) p.cierre = true;
+      out.push(p);
+    });
+  });
+  const fe = [];
+  (st.feMovs || []).filter(m => m.saldo != null && !m.anulado && m.fecha).slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).forEach(m => {
+    const p = {fecha: m.fecha, instrumento: 'fondo_emergencia', valor: m.saldo, tipo: 'fondo_emergencia', aprox: false, fuente: m.nota || ''};
+    if (fe.length && fe[fe.length - 1].fecha === p.fecha) fe[fe.length - 1] = p; else fe.push(p);
+  });
+  out.push(...fe);
+  const pr = st.prestamo;
+  const fp = pr && (pr.actualizado || pr.fechaEntrega);
+  if (pr && pr.capital > 0 && fp) out.push({fecha: fp, instrumento: 'prestamo', valor: pr.capital, tipo: 'prestamo', aprox: false, fuente: pr.fuente || ''});
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.instrumento.localeCompare(b.instrumento));
+}
+
+// Revisa que un estado tenga la forma esperada. Devuelve una lista de errores legibles ([] = está bien).
+// No arregla nada. La usa quien guarda historial, para no guardar un estado roto.
+export function validar(st) {
+  const e = [];
+  const num = v => typeof v === 'number' && isFinite(v);
+  const dia = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v);
+  if (!st || typeof st !== 'object' || Array.isArray(st)) return ['el estado no es un objeto'];
+  if (!num(st.v)) e.push('falta el número de versión del estado (v)');
+  else if (st.v < VERSION_ESTADO) e.push(`el estado es de una versión anterior (v${st.v}); se esperaba v${VERSION_ESTADO}`);
+  if (typeof st.updatedAt !== 'string' || isNaN(new Date(st.updatedAt).getTime())) e.push('falta la fecha de actualización (updatedAt) o no es válida');
+  LISTAS.forEach(k => { if (!Array.isArray(st[k])) e.push(`"${k}" debería ser una lista`); });
+  if (!st.fe || !num(st.fe.actual)) e.push('el saldo del fondo de emergencia (fe.actual) no es un número');
+  if (st.prestamo && st.prestamo.capital != null && !num(st.prestamo.capital)) e.push('el capital del préstamo no es un número');
+  const ids = new Set();
+  (Array.isArray(st.instrumentos) ? st.instrumentos : []).forEach((i, k) => {
+    const q = `instrumento ${k + 1}${i && i.id ? ' (' + i.id + ')' : ''}: `;
+    if (!i || typeof i !== 'object') { e.push(q + 'no es un objeto'); return; }
+    if (typeof i.id !== 'string' || !i.id) e.push(q + 'no tiene id');
+    else if (ids.has(i.id)) e.push(q + 'id repetido'); else ids.add(i.id);
+    if (typeof i.nombre !== 'string' || !i.nombre) e.push(q + 'no tiene nombre');
+    if (typeof i.plataforma !== 'string' || !i.plataforma) e.push(q + 'no tiene plataforma');
+    if (!num(i.valorActual)) e.push(q + 'el saldo actual no es un número');
+    if (i.hist != null && !Array.isArray(i.hist)) e.push(q + 'el historial no es una lista');
+    (Array.isArray(i.hist) ? i.hist : []).forEach((h, j) => {
+      if (!h || !dia(h.fecha)) e.push(q + `la foto de saldo ${j + 1} no tiene fecha AAAA-MM-DD`);
+      else if (!num(h.valor)) e.push(q + `la foto de saldo del ${h.fecha} no tiene un valor numérico`);
+    });
+  });
+  (Array.isArray(st.feMovs) ? st.feMovs : []).forEach((m, k) => {
+    if (!m || !dia(m.fecha)) e.push(`movimiento ${k + 1} del fondo de emergencia: sin fecha AAAA-MM-DD`);
+  });
+  (Array.isArray(st.gastosLog) ? st.gastosLog : []).forEach((g, k) => {
+    const q = `gasto ${k + 1}${g && g.id ? ' (' + g.id + ')' : ''}: `;
+    if (!g || !dia(g.fecha)) e.push(q + 'sin fecha AAAA-MM-DD');
+    else if (!num(g.valor)) e.push(q + 'el valor no es un número');
+  });
+  if (!st.presupuestos || typeof st.presupuestos !== 'object' || Array.isArray(st.presupuestos)) e.push('"presupuestos" debería ser un objeto por mes');
+  else Object.keys(st.presupuestos).forEach(m => {
+    const b = st.presupuestos[m], q = `presupuesto ${m}: `;
+    if (!/^\d{4}-\d{2}$/.test(m)) e.push(q + 'el mes no tiene forma AAAA-MM');
+    if (!b || !Array.isArray(b.cats)) e.push(q + 'sin lista de rubros');
+    if (!b || !Array.isArray(b.ingresos)) e.push(q + 'sin lista de ingresos');
+  });
+  return e;
+}
+
 // ─── Operaciones que necesitan almacén, hora o ids ───────────────────────
 // almacen: {leer(nombre) → texto|null, escribir(nombre, texto)} con nombres 'estado', 'previo' y 'conflicto'.
 // ahora: () → Date. nuevoId: () → texto único (el mismo generador que usa quien llama, para no repetir ids).

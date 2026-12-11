@@ -12,3 +12,5 @@ La versión está en `VERSION_CORE` (`core/finanzas-core.js`). `index.html` la c
 Primera versión: la lógica sale de `index.html` sin cambiar nada visible ni el formato del estado (`VERSION_ESTADO = 8`).
 - Fechas y números: `mesDe`, `fechaISO`, `diasEntre`, `sumarMeses`, `nombreMes`, `leerNumeroCOP`, `usdAPesos`, `NOMBRES_MES`, `TRM_RESPALDO`.
 - Estado: `estadoInicial`, `estadoVacio`, `esVersionAnterior`, `normalizar`, `migrar`, `estadoParaSubir`; `crearCore({almacen, ahora, nuevoId})` con `cargar` (→ `{estado, versionAnterior}`), `guardarLocal`, `marcarEditado`, `marcarCambio`.
+- Cálculos (puros): `plataformaDe` (`trii`/`bc`/`nu`), `esReservado`, `reservadoTotal`, `totalInstrumentos`, `prestamoCapital`, `patrimonioLiquido`, `patrimonioTotal`, `totalPlataforma`, `histVigente`, `ultimoHist`, `instrumentosActivos`, `instrumentosCerrados`, `gananciaDe`, `ultimaActualizacionClaude`.
+- Nuevas (la página del celular no las usa): `puntosHistorial(estado)` y `validar(estado)`.

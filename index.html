@@ -684,15 +684,16 @@ function pct(n, d) { return d > 0 ? (Math.round(n / d * 1000) / 10).toLocaleStri
 // Acepta "1'234.567,89", "1.234.567,89" o "1234567.89"
 function parseCOPNumber(raw) { return FC.leerNumeroCOP(raw); }
 
-function esReservado(i) { return !!i.reservaPrestamo && !(S.prestamo && S.prestamo.entregado); }
-function reservadoTotal() { return S.instrumentos.filter(esReservado).reduce((s,i)=>s+i.valorActual,0); }
+// Cálculos de patrimonio: viven en el core; aquí solo se les pasa el estado de este equipo.
+function esReservado(i) { return FC.esReservado(S, i); }
+function reservadoTotal() { return FC.reservadoTotal(S); }
 // Portafolio invertido: excluye lo reservado para el préstamo (ya está comprometido).
-function totalInstrumentos() { return S.instrumentos.filter(i=>!esReservado(i)).reduce((s,i)=>s+i.valorActual,0); }
-function prestamoCapital() { return S.prestamo ? S.prestamo.capital : 0; }
-function patrimonioLiquido() { return S.instrumentos.reduce((s,i)=>s+i.valorActual,0) + S.fe.actual; }
-function patrimonioTotal() { return patrimonioLiquido() + prestamoCapital(); }
-function grupoDe(i) { return i.plataforma.startsWith('Trii') ? 'trii' : i.plataforma.startsWith('Bancolombia') ? 'bc' : 'nu'; }
-function totalGrupo(g) { return S.instrumentos.filter(i=>grupoDe(i)===g).reduce((s,i)=>s+i.valorActual,0); }
+function totalInstrumentos() { return FC.totalInstrumentos(S); }
+function prestamoCapital() { return FC.prestamoCapital(S); }
+function patrimonioLiquido() { return FC.patrimonioLiquido(S); }
+function patrimonioTotal() { return FC.patrimonioTotal(S); }
+function grupoDe(i) { return FC.plataformaDe(i); }
+function totalGrupo(g) { return FC.totalPlataforma(S, g); }
 
 const CAT_COLOR = {ahorro:'#4ade80', inversion:'#60a5fa', efectivo:'#f59e0b', suscripcion:'#a78bfa', comida:'#fb7185', 'diversión':'#f472b6', otro:'#94a3b8'};
 const CAT_LABEL = {ahorro:'Ahorro', inversion:'Inversión', efectivo:'Efectivo', suscripcion:'Suscripciones', comida:'Comida', 'diversión':'Diversión', otro:'Otro'};
@@ -1633,8 +1634,8 @@ function parcheValido(p) {
   return p && typeof p.id === 'string' && Array.isArray(p.ops) && p.ops.length > 0 &&
     p.ops.every(op => op && OPS_PARCHE.includes(op.tipo) && /^\d{4}-\d{2}-\d{2}$/.test(op.fecha || '') && (op.tipo === 'anular' || (op.fuente || '').trim()));
 }
-function histVigente(i) { return (i.hist || []).filter(h => !h.anulado); }
-function ultimoHist(i) { const h = histVigente(i); return h[h.length - 1]; }
+function histVigente(i) { return FC.histVigente(i); }
+function ultimoHist(i) { return FC.ultimoHist(i); }
 function aplicarParchesDrive(lista) {
   if (!Array.isArray(lista)) return 0;
   S.patches = Array.isArray(S.patches) ? S.patches : [];
@@ -1777,26 +1778,13 @@ function revertirEfecto(objId, e, pid, op) {
 }
 // La última actualización de Claude que sigue vigente (la muestra el inicio). Las actualizaciones anteriores al canal
 // del Drive solo dejaron su id (empieza con la fecha) en S.patches.
-function ultimaActualizacionClaude() {
-  const l = (S.parchesLog || []).filter(r => !r.anulado && !r.sinAplicar).sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
-  const u = l[l.length - 1];
-  const previas = (S.patches || []).filter(id => !(S.parchesLog || []).some(r => r.id === id)).map(id => (/^(\d{4}-\d{2}-\d{2})/.exec(id) || [])[1]).filter(Boolean).sort();
-  const f = previas[previas.length - 1];
-  if (u && (!f || u.fecha >= f)) return {fecha: u.fecha, detalle: u.detalle};
-  if (f) return {fecha: f, detalle: 'Actualización anterior al canal del Drive'};
-  return null;
-}
+function ultimaActualizacionClaude() { return FC.ultimaActualizacionClaude(S); }
 
 // ─── Render: lista ───
 let invSel = null;
-function invActivos() { return S.instrumentos.filter(i => i.estado !== 'cerrado' && !(i.cerrar && i.valorActual === 0)); }
-function invCerrados() { return S.instrumentos.filter(i => i.estado === 'cerrado' || (i.cerrar && i.valorActual === 0)); }
-function gananciaDe(i) {
-  if (i.ganancia != null) return {v: i.ganancia, pct: i.pctPlataforma, fuente:'plataforma'};
-  const ult = ultimoHist(i);
-  if (ult && ult.pct != null) { const inv = ult.valor / (1 + ult.pct / 100); return {v: ult.valor - inv, pct: ult.pct, fuente:'plataforma'}; }
-  return null;
-}
+function invActivos() { return FC.instrumentosActivos(S); }
+function invCerrados() { return FC.instrumentosCerrados(S); }
+function gananciaDe(i) { return FC.gananciaDe(i); }
 function flecha(v) { return v > 0 ? '<span style="color:var(--green)">▲</span>' : v < 0 ? '<span style="color:var(--red)">▼</span>' : ''; }
 function pctTxt(p) { return (Math.round(Math.abs(p) * 100) / 100).toLocaleString('es-CO', {minimumFractionDigits:2, maximumFractionDigits:2}) + '%'; }
 function lineChart(pts, opts) {
